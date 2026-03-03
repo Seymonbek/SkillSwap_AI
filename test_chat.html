@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SkillSwap Chat Tester</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; }
+        .container { display: flex; gap: 20px; }
+        #log { width: 400px; height: 300px; border: 1px solid #ccc; overflow-y: scroll; padding: 10px; background: #f9f9f9; }
+        .controls { display: flex; flex-direction: column; gap: 10px; width: 300px; }
+        input, button { padding: 10px; }
+        .sent { color: blue; text-align: right; }
+        .received { color: green; text-align: left; }
+    </style>
+</head>
+<body>
+    <h2>🦄 SkillSwap AI - Real-time Chat Tester</h2>
+    <div class="container">
+        <div id="log"></div>
+        <div class="controls">
+            <label>1. Access Token (Bearer siz):</label>
+            <input type="text" id="token" placeholder="eyJhbGciOiJIUzI1NiIs...">
+
+            <label>2. Chat Room ID (UUID):</label>
+            <input type="text" id="roomId" placeholder="Masalan: 550e8400-e29b...">
+
+            <button onclick="connect()" style="background: green; color: white;">⚡️ ULANISH (CONNECT)</button>
+
+            <hr>
+            <label>Xabar yozish:</label>
+            <input type="text" id="messageInput" placeholder="Salom, ishlar qalay?">
+            <button onclick="sendMessage()" disabled id="sendBtn">Yuborish</button>
+        </div>
+    </div>
+
+    <script>
+        let chatSocket = null;
+
+        function connect() {
+            const token = document.getElementById('token').value;
+            const roomId = document.getElementById('roomId').value;
+            const log = document.getElementById('log');
+
+            if (!token || !roomId) { alert("Token va Room ID kiritish shart!"); return; }
+
+            // WebSocketga ulanamiz (ws://)
+            // Biz yozgan Middleware 'token' query paramni kutadi
+            const url = `ws://127.0.0.1:8000/ws/chat/${roomId}/?token=${token}`;
+
+            log.innerHTML += `<div style="color:orange">Ulanmoqda...</div>`;
+
+            chatSocket = new WebSocket(url);
+
+            chatSocket.onopen = function(e) {
+                log.innerHTML += `<div style="color:green"><b>✅ ULANDI! (Online)</b></div>`;
+                document.getElementById('sendBtn').disabled = false;
+            };
+
+            chatSocket.onmessage = function(e) {
+                const data = JSON.parse(e.data);
+                log.innerHTML += `<div class="received">📩 <b>${data.sender_email}:</b> ${data.message}</div>`;
+                log.scrollTop = log.scrollHeight; // Pastga tushirish
+            };
+
+            chatSocket.onclose = function(e) {
+                log.innerHTML += `<div style="color:red">❌ UZILDI! (Kod: ${e.code})</div>`;
+            };
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value;
+
+            if (chatSocket && message) {
+                // Serverga JSON yuboramiz
+                chatSocket.send(JSON.stringify({
+                    'message': message
+                }));
+                input.value = '';
+            }
+        }
+    </script>
+</body>
+</html>

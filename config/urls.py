@@ -1,0 +1,26 @@
+from django.contrib import admin
+from django.urls import path, include
+from django.views.generic import RedirectView  # Shuni qo'shish kerak
+from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
+
+urlpatterns = [
+    # Saytga kirganda (bo'sh path) to'g'ridan-to'g'ri docs'ga yuborish
+    path('', RedirectView.as_view(url='api/docs/', permanent=False)),
+
+    path('admin/', admin.site.urls),
+    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+    path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+
+    path('api/v1/users/', include('apps.users.urls')),
+    path('api/v1/barter/', include('apps.barter.urls')),
+    path('api/v1/freelance/', include('apps.freelance.urls')),
+    path('api/v1/chat/', include('apps.chat.urls')),
+    path('api/v1/payments/', include('apps.payments.urls')),
+    path('api/v1/subscriptions/', include('apps.subscriptions.urls')),
+    path('api/v1/notifications/', include('apps.notifications.urls')),
+    path('api/v1/dispute/', include('apps.dispute.urls')),
+
+    path('api/v1/auth/', include('djoser.urls')),
+    path('api/v1/auth/', include('djoser.urls.jwt')),
+]
