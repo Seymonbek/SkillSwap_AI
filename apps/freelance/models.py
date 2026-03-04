@@ -19,9 +19,13 @@ class Job(BaseModel):
     required_skills = models.JSONField(default=list, blank=True, verbose_name="Kerakli ko'nikmalar")
     suggested_milestones = models.JSONField(default=list, blank=True, verbose_name="AI tavsiya qilgan bosqichlar")
 
-    budget = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)], null=True, blank=True, verbose_name="Budget ($)")
-    deadline = models.DateField(null=True, blank=True ,verbose_name="Topshiriq muddati")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT')
+    # 🔥 YANGI: Indekslash (Tezkor qidiruv uchun)
+    budget = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)], null=True, blank=True, verbose_name="Budget ($)", db_index=True)
+    deadline = models.DateField(null=True, blank=True ,verbose_name="Topshiriq muddati", db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT', db_index=True)
+    
+    # 🔥 YANGI: Tokenomics (Token yutish)
+    is_premium = models.BooleanField(default=False, verbose_name="Premium E'lon (Token evaziga)")
 
     def __str__(self):
         return f"Ish: {self.title} | Mijoz: {self.client.email}"
@@ -39,7 +43,7 @@ class Proposal(BaseModel):
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="proposals")
     cover_letter = models.TextField(verbose_name="Nega aynan men? (Xat)")
     proposed_price = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)], verbose_name="So'ralyotgan narx ($)")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING', db_index=True)
 
     def __str__(self):
         return f"Taklif: {self.freelancer.email} -> {self.job.title}"
@@ -57,7 +61,7 @@ class Contract(BaseModel):
     client = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="client_contracts")
     freelancer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="freelancer_contracts")
     total_amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)], verbose_name="Umumiy summa")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ACTIVE')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ACTIVE', db_index=True)
 
     def __str__(self):
         return f"Shartnoma: {self.client.email} & {self.freelancer.email}"
@@ -74,7 +78,7 @@ class Milestone(BaseModel):
     contract = models.ForeignKey(Contract, on_delete=models.CASCADE, related_name="milestones")
     title = models.CharField(max_length=255, verbose_name="Bosqich nomi (masalan: Dizayn qismi)")
     amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0.01)], verbose_name="Bosqich summasi")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING', db_index=True)
     due_date = models.DateField(verbose_name="Bosqich muddati")
 
     def __str__(self):

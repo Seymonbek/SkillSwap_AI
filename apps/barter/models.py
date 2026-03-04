@@ -1,87 +1,61 @@
 from django.db import models
 from django.conf import settings
 from apps.common.models import BaseModel
-
-class Category(BaseModel):
-    name = models.CharField(max_length=100, unique=True, verbose_name="Kategoriya nomi")
-    icon = models.ImageField(upload_to="categories/", null=True, blank=True, verbose_name="Ikonka")
-
-    class Meta:
-        verbose_name = "Kategoriya"
-        verbose_name_plural = "Kategoriyalar"
-
-    def __str__(self):
-        return self.name
-
-
-class Skill(BaseModel):
-    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="skills", verbose_name="Kategoriyasi")
-    name = models.CharField(max_length=100, unique=True, verbose_name="Ko\'nikma nomi")
-
-    class Meta:
-        verbose_name = "Ko\'nikma"
-        verbose_name_plural = "Ko\'nikmalar"
-
-    def __str__(self):
-        return f"{self.category.name} | {self.name}"
-
-
-class UserSkill(BaseModel):
-    # Foydalanuvchi bu bilimni o'rgatadimi yoki o'zi o'rganmoqchimi?
-    TYPE_CHOICES = (
-        ('TEACH', 'O\'rgataman (Mentor)'),
-        ('LEARN', 'O\'rganaman (Talaba)'),
-    )
-
-    LEVEL_CHOICES = (
-        ('BEGINNER', 'Boshlang\'ich'),
-        ('INTERMEDIATE', 'O\'rta'),
-        ('EXPERT', 'Ekspert'),
-    )
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="user_skills")
-    skill = models.ForeignKey(Skill, on_delete=models.CASCADE, verbose_name="Ko'nikma")
-    skill_type = models.CharField(max_length=10, choices=TYPE_CHOICES, verbose_name="Rol")
-    experience_level = models.CharField(max_length=20, choices=LEVEL_CHOICES, default='BEGINNER', verbose_name="Daraja")
-
-    class Meta:
-        # Bitta odam bitta fanni ham TEACH ham LEARN qilib bitta vaqtda belgilay olmaydi
-        constraints = [models.UniqueConstraint(
-            fields=['user', 'skill', 'skill_type'],
-            condition=models.Q(is_delete=False),
-            name="unique_active_user_skill"
-        )]
-
-    def __str__(self):
-        return f"{self.user.email} - {self.skill.name} ({self.skill_type})"
-
+from django.core.validators import MinValueValidator
 
 class BarterSession(BaseModel):
-    """Vaqtni tokenga aylantiruvchi dars xonasi"""
+    """
+    Bir martalik dars sessiyasi.
+    """
     STATUS_CHOICES = (
-        ('SCHEDULED', 'Rejalashtirilgan'),
-        ('IN_PROGRESS', 'Dars ketyapti'),
-        ('COMPLETED', 'Yakunlangan'),
-        ('CANCELLED', 'Bekor qilingan'),
+        ('PENDING', 'Kutilmoqda'),
+        ('CONFIRMED', 'Tasdiqlandi'),
+        ('COMPLETED', 'Tugallandi'),
+        ('CANCELLED', 'Bekor qilindi'),
     )
 
-    mentor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="mentor_session", verbose_name="O'rgatuvchi")
-    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="attended_session", verbose_name="O'rganuvchi")
-    skill = models.ForeignKey(Skill, on_delete=models.SET_NULL, null=True, verbose_name="Qaysi fan bo'yicha?")
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='SCHEDULED')
+    mentor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='mentor_sessions')
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='student_sessions')
 
-    # Taymer uchun vaqtlar
-    started_at = models.DateTimeField(null=True, blank=True, verbose_name="Boshlangan vaqti")
-    ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Tugagan vaqti")
+    topic = models.CharField(max_length=255, verbose_name="Dars mavzusi")
+    scheduled_time = models.DateTimeField(verbose_name="Dars vaqti")
+    duration_minutes = models.IntegerField(default=60, verbose_name="Davomiyligi (daqiqa)")
 
-    # Qancha vaqt ketdi va qancha token ishladi
-    duration_minutes = models.PositiveIntegerField(default=0, verbose_name="Davomiyligi (daqiqa)")
-    earned_tokens = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Ishlangan tokenlar")
-    video_room_url = models.URLField(max_length=500, blank=True, null=True, verbose_name="Video Chat Linki")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
 
-    class Meta:
-        verbose_name = "Barter Sessiyasi"
-        verbose_name_plural = "Barter Sessiyalari"
+    # Tokenlar dars tugagach hisoblanadi
+    token_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Dars narxi (Token)")
 
     def __str__(self):
-        return f"{self.skill.name}: {self.mentor.email} -> {self.student.email} ({self.status})"
+        return f"{self.mentor} -> {self.student}: {self.topic}"
+
+
+class MentorshipRequest(BaseModel):
+    """
+    🔥 YANGI: Uzoq muddatli mentorlik so'rovi.
+    Bu yerda o'quvchi va ustoz kelishib oladi.
+    """
+    STATUS_CHOICES = (
+        ('PENDING', 'Taklif yuborildi'),
+        ('NEGOTIATING', 'Vaqt kelishilmoqda'), # Chat faol bo'ladi
+        ('ACCEPTED', 'Qabul qilindi (Obuna faol)'),
+        ('REJECTED', 'Rad etildi'),
+        ('COMPLETED', 'Obuna tugadi'),
+    )
+
+    mentor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='mentorship_offers')
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='mentorship_requests')
+
+    message = models.TextField(verbose_name="Xabar (Maqsad)")
+
+    # Kelishilgan vaqtlar (JSON formatda: ["Mon 10:00", "Wed 14:00"])
+    proposed_schedule = models.JSONField(default=list, blank=True, verbose_name="Taklif qilingan vaqtlar")
+
+    duration_months = models.IntegerField(default=1, verbose_name="Davomiyligi (Oy)")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+
+    # Chat xonasi bilan bog'lash (OneToOne)
+    chat_room = models.OneToOneField('chat.ChatRoom', on_delete=models.SET_NULL, null=True, blank=True, related_name='mentorship')
+
+    def __str__(self):
+        return f"Mentorlik: {self.student} -> {self.mentor} ({self.status})"

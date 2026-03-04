@@ -19,6 +19,7 @@ class PaymentTransaction(BaseModel):
         ('withdrawal', 'Pul yechish'),  # User kartasiga pul yechdi
         ('escrow_hold', 'Escrow muzlatish'),  # Ish boshlandi
         ('escrow_release', 'Escrow to\'lash'),  # Ish bitdi
+        ('escrow_refund', 'Escrow qaytarish'), # Nizo bo'lganda
         ('subscription', 'Obuna sotib olish'),  # Premium
         ('buy_tokens', 'Token sotib olish'),  # Vaqt tokeni oldi
     )
@@ -49,3 +50,35 @@ class PaymentTransaction(BaseModel):
 
     def __str__(self):
         return f"{self.user} - {self.transaction_type} - {self.amount}$ ({self.status})"
+
+
+class PayoutRequest(BaseModel):
+    """
+    🔥 YANGI: Pul yechish so'rovi (Withdrawal).
+    Frilanser pulini kartasiga yoki bank hisobiga so'raydi.
+    """
+    STATUS_CHOICES = (
+        ('PENDING', 'Kutilmoqda'),
+        ('APPROVED', 'Tasdiqlandi (To\'lanmoqda)'),
+        ('PAID', 'To\'landi'),
+        ('REJECTED', 'Rad etildi'),
+    )
+    
+    METHOD_CHOICES = (
+        ('STRIPE', 'Stripe Connect (Xalqaro)'),
+        ('BANK_TRANSFER', 'Bank hisob raqami (Wire)'),
+        ('LOCAL_CARD', 'Uzcard/Humo (Mahalliy)'),
+    )
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='payout_requests')
+    amount = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Summa ($)")
+    method = models.CharField(max_length=20, choices=METHOD_CHOICES, default='STRIPE')
+    
+    # Rekvizitlar (JSON formatda saqlaymiz, chunki har xil metodda har xil bo'ladi)
+    details = models.JSONField(verbose_name="Rekvizitlar (Karta raqami, IBAN)")
+    
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
+    rejection_reason = models.TextField(blank=True, null=True, verbose_name="Rad etish sababi")
+
+    def __str__(self):
+        return f"Payout: {self.user.email} - ${self.amount} ({self.status})"

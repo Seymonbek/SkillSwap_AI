@@ -26,12 +26,22 @@ class Dispute(BaseModel):
     )
 
     # Qaysi shartnoma ustida urush ketyapti?
-    # OneToOneField - chunki bitta shartnomada faqat BITTA aktiv nizo bo'lishi mumkin.
-    contract = models.OneToOneField(
+    # OneToOneField EMAS, ForeignKey bo'lishi kerak, chunki null bo'lishi mumkin (Barter uchun)
+    contract = models.ForeignKey(
         'freelance.Contract',
         on_delete=models.CASCADE,
-        related_name='dispute',
-        verbose_name="Shartnoma"
+        related_name='disputes',
+        verbose_name="Shartnoma (Freelance)",
+        null=True, blank=True
+    )
+
+    # 🔥 YANGI: Barter darsi bo'yicha nizo
+    session = models.ForeignKey(
+        'barter.BarterSession',
+        on_delete=models.CASCADE,
+        related_name='disputes',
+        verbose_name="Dars (Barter)",
+        null=True, blank=True
     )
 
     # Kim nizo ochdi? (Mijoz yoki Frilanser)
@@ -75,7 +85,8 @@ class Dispute(BaseModel):
         verbose_name_plural = "Nizolar"
 
     def __str__(self):
-        return f"Nizo: {self.contract} | Status: {self.status}"
+        target = self.contract if self.contract else self.session
+        return f"Nizo: {target} | Status: {self.status}"
 
 
 class DisputeEvidence(BaseModel):

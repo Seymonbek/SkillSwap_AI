@@ -20,6 +20,9 @@ urlpatterns = [
     path('api/v1/subscriptions/', include('apps.subscriptions.urls')),
     path('api/v1/notifications/', include('apps.notifications.urls')),
     path('api/v1/dispute/', include('apps.dispute.urls')),
+    path('api/v1/moderation/', include('apps.moderation.urls')),
+    path('api/v1/search/', include('apps.search.urls')),
+    path('api/v1/common/', include('apps.common.urls')), # 🔥 YANGI: Umumiy sozlamalar
 
     path('api/v1/auth/', include('djoser.urls')),
     path('api/v1/auth/', include('djoser.urls.jwt')),

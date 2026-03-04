@@ -13,3 +13,9 @@ stripe
 django-filter
 openai
 protobuf
+pyotp
+qrcode
+django-redis
+numpy
+sentry-sdk[django]
+python-magic

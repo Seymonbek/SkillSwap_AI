@@ -1,156 +1,15 @@
-# apps/payments/services.py
-
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from decimal import Decimal
 
 from apps.dispute.models import Dispute
-# Modellarni chaqiramiz
-from apps.users.models import User
-from apps.freelance.models import Contract, Job
+from apps.freelance.models import Contract
 from apps.payments.models import PaymentTransaction
+from apps.payments.services import EscrowService  # Markaziy Escrow Servisni import qilamiz
+from apps.users.models import Wallet
 
 # Platforma komissiyasi (Masalan: 10%)
 PLATFORM_FEE_PERCENT = Decimal('0.10')
-
-
-class EscrowService:
-    """
-    Bu klass pulni xavfsiz muzlatish, yechish va qaytarish uchun javobgar.
-    Hech qanday view yoki API to'g'ridan-to'g'ri Wallet modeliga tegmasligi kerak!
-    Faqat shu Service orqali o'tishi shart.
-    """
-
-    @staticmethod
-    @transaction.atomic
-    def fund_contract(contract_id: int, client: User):
-        """
-        1. MIJOZ -> ESCROW (MUZLATISH)
-        Ish boshlanishidan oldin pulni mijozdan olib, muzlatib qo'yamiz.
-        """
-        # 1. Shartnomani "qulflab" olamiz (boshqalar o'zgartira olmasligi uchun)
-        contract = Contract.objects.select_for_update().get(id=contract_id)
-
-        if contract.client != client:
-            raise ValidationError("Siz bu shartnoma egasi emassiz!")
-
-        if contract.status != 'PENDING':  # Yoki sening modelingda qanday bo'lsa (DRAFT/OPEN)
-            raise ValidationError("Bu shartnoma allaqachon aktivlashgan yoki bekor qilingan.")
-
-        # 2. Mijozning hamyonini "qulflab" tekshiramiz
-        wallet = client.wallet  # select_for_update user modelida bo'lishi kerak yoki walletda
-        # Agar Wallet alohida bo'lsa: Wallet.objects.select_for_update().get(user=client)
-
-        total_amount = contract.total_amount
-
-        if wallet.balance < total_amount:
-            raise ValidationError(f"Hisobingizda mablag' yetarli emas. Kerak: ${total_amount}")
-
-        # 3. PUL O'TKAZMASI (Real harakat)
-        wallet.balance -= total_amount
-        wallet.frozen_balance += total_amount  # Escrowga tushdi
-        wallet.save()
-
-        # 4. Statusni o'zgartiramiz
-        contract.status = 'ACTIVE'
-        contract.save()
-
-        # 5. Tarixga yozamiz (Ledger)
-        PaymentTransaction.objects.create(
-            user=client,
-            amount=total_amount,
-            transaction_type='escrow_hold',
-            status='success',
-            related_contract=contract,
-            description=f"Shartnoma #{contract.id} uchun mablag' muzlatildi."
-        )
-
-        return contract
-
-    @staticmethod
-    @transaction.atomic
-    def release_payment(contract_id: int):
-        """
-        2. ESCROW -> FRILANSER (ISH BITDI)
-        Mijoz ishni qabul qilganda ishlaydi.
-        """
-        contract = Contract.objects.select_for_update().get(id=contract_id)
-
-        if contract.status != 'ACTIVE':
-            raise ValidationError("Faqat aktiv shartnomalar to'lanishi mumkin.")
-
-        client_wallet = contract.client.wallet
-        freelancer_wallet = contract.freelancer.wallet
-
-        amount = contract.total_amount
-
-        # Komissiya hisoblash
-        fee = amount * PLATFORM_FEE_PERCENT
-        payout = amount - fee
-
-        # 1. Mijozning muzlatilgan pulini kamaytiramiz
-        client_wallet.frozen_balance -= amount
-        client_wallet.save()
-
-        # 2. Frilanserga toza pulni qo'shamiz
-        freelancer_wallet.balance += payout
-        freelancer_wallet.save()
-
-        # 3. Platforma hisobiga foydani yozib qo'yish (Agar Admin Wallet bo'lsa)
-        # admin_wallet.balance += fee ...
-
-        # 4. Status update
-        contract.status = 'COMPLETED'
-        contract.save()
-
-        # 5. Tarix (Frilanser uchun kirim)
-        PaymentTransaction.objects.create(
-            user=contract.freelancer,
-            amount=payout,
-            transaction_type='escrow_release',
-            status='success',
-            related_contract=contract,
-            description=f"Shartnoma #{contract.id} bo'yicha to'lov (Komissiya: ${fee})"
-        )
-
-        return contract
-
-    @staticmethod
-    @transaction.atomic
-    def refund_client(contract_id: int):
-        """
-        3. ESCROW -> MIJOZ (QAYTARISH)
-        Agar ish bekor qilinsa yoki Nizo (Dispute) da mijoz yutsa.
-        """
-        contract = Contract.objects.select_for_update().get(id=contract_id)
-
-        # Status tekshiruvi (Dispute yoki Active bo'lishi mumkin)
-        if contract.status not in ['ACTIVE', 'IN_DISPUTE']:
-            raise ValidationError("Bu shartnoma bo'yicha pul qaytarib bo'lmaydi.")
-
-        client_wallet = contract.client.wallet
-        amount = contract.total_amount
-
-        # 1. Muzlatilgan pulni asosiy balansga qaytaramiz
-        client_wallet.frozen_balance -= amount
-        client_wallet.balance += amount
-        client_wallet.save()
-
-        # 2. Status update
-        contract.status = 'CANCELLED'  # Yoki 'REFUNDED'
-        contract.save()
-
-        # 3. Tarix
-        PaymentTransaction.objects.create(
-            user=contract.client,
-            amount=amount,
-            transaction_type='escrow_refund',
-            status='success',
-            related_contract=contract,
-            description=f"Shartnoma #{contract.id} bekor qilindi. Mablag' qaytarildi."
-        )
-
-        return contract
 
 
 class DisputeResolutionService:
@@ -164,26 +23,26 @@ class DisputeResolutionService:
     def resolve_dispute(dispute_id: int, resolution_type: str, refund_amount=None, release_amount=None):
         """
         Admin hukmini ijro etish funksiyasi.
-
-        :param dispute_id: Nizo ID raqami
-        :param resolution_type: 'REFUND_CLIENT', 'RELEASE_FREELANCER', yoki 'SPLIT'
-        :param refund_amount: Agar SPLIT bo'lsa, mijozga qancha?
-        :param release_amount: Agar SPLIT bo'lsa, frilanserga qancha?
         """
 
         # 1. Nizoni va Shartnomani bloklab (lock) olamiz
         dispute = Dispute.objects.select_for_update().get(id=dispute_id)
-        contract = dispute.contract  # Shartnoma ham avtomat olinadi
-
+        
         if dispute.status != 'OPEN':
             raise ValidationError("Bu nizo allaqachon hal qilingan yoki yopilgan.")
 
+        # 🔥 AGAR BARTER (TOKEN) NIZOSI BO'LSA
+        if dispute.session:
+            return DisputeResolutionService._resolve_token_dispute(dispute, resolution_type)
+
+        # 🔥 AGAR FREELANCE (PUL) NIZOSI BO'LSA
+        contract = dispute.contract
         total_contract_value = contract.total_amount
 
         # --- 1-SCENARIO: MIJOZ YUTDI (100% QAYTARISH) ---
         if resolution_type == 'REFUND_CLIENT':
             # Bizdagi tayyor Escrow servisni ishlatamiz (kodni qayta yozmaslik uchun)
-            EscrowService.refund_client(contract.id)
+            EscrowService.refund_payment(contract.id)
 
             dispute.resolution = 'REFUND_CLIENT'
             dispute.refund_amount = total_contract_value
@@ -200,59 +59,69 @@ class DisputeResolutionService:
 
         # --- 3-SCENARIO: MUROSA / BO'LISH (SPLIT) - ENG QIYINI 🔥 ---
         elif resolution_type == 'SPLIT':
-            # Validatsiya: pullar yig'indisi shartnoma summasiga tengmi?
-            if not refund_amount or not release_amount:
+            # Validatsiya
+            if refund_amount is None or release_amount is None:
                 raise ValidationError("Split qilish uchun summalar ko'rsatilishi shart.")
 
-            if (Decimal(refund_amount) + Decimal(release_amount)) != total_contract_value:
+            refund_amount = Decimal(refund_amount)
+            release_amount = Decimal(release_amount)
+
+            if (refund_amount + release_amount) != total_contract_value:
                 raise ValidationError(f"Summalar noto'g'ri! Jami: ${total_contract_value} bo'lishi kerak.")
 
             client_wallet = contract.client.wallet
             freelancer_wallet = contract.freelancer.wallet
 
+            # Hamyonlarni qulflab olamiz
+            wallets = client_wallet.__class__.objects.filter(
+                id__in=[client_wallet.id, freelancer_wallet.id]
+            ).select_for_update()
+            
+            client_wallet = wallets.get(id=client_wallet.id)
+            freelancer_wallet = wallets.get(id=freelancer_wallet.id)
+
+
             # A) Mijozdan pulni yechish (muzlatilgan joydan)
-            client_wallet.frozen_balance -= total_contract_value
+            client_wallet.frozen_usd -= total_contract_value
 
             # B) Mijozga o'z ulushini qaytarish
-            client_wallet.balance += Decimal(refund_amount)
+            if refund_amount > 0:
+                client_wallet.usd_balance += refund_amount
+                PaymentTransaction.objects.create(
+                    user=contract.client,
+                    amount=refund_amount,
+                    transaction_type='escrow_refund',
+                    status='success',
+                    related_contract=contract,
+                    description=f"Nizo bo'yicha qisman qaytarildi (Split)"
+                )
+
             client_wallet.save()
 
             # C) Frilanserga o'z ulushini berish (Komissiya ayirib tashlanadi)
-            gross_payout = Decimal(release_amount)
-            fee = gross_payout * PLATFORM_FEE_PERCENT
-            net_payout = gross_payout - fee
+            if release_amount > 0:
+                fee = release_amount * PLATFORM_FEE_PERCENT
+                net_payout = release_amount - fee
 
-            freelancer_wallet.balance += net_payout
+                freelancer_wallet.usd_balance += net_payout
+                PaymentTransaction.objects.create(
+                    user=contract.freelancer,
+                    amount=net_payout,
+                    transaction_type='escrow_release',
+                    status='success',
+                    related_contract=contract,
+                    description=f"Nizo bo'yicha qisman to'landi (Split). Komissiya: ${fee}"
+                )
+            
             freelancer_wallet.save()
 
             # D) Statuslarni yangilash
-            contract.status = 'COMPLETED'  # Baribir ish yopildi hisoblanadi
+            contract.status = 'COMPLETED'
             contract.save()
 
             dispute.resolution = 'SPLIT'
             dispute.refund_amount = refund_amount
             dispute.release_amount = release_amount
-
-            # E) Tarixga yozish (Audit)
-            # Mijozga qaytgan qism
-            PaymentTransaction.objects.create(
-                user=contract.client,
-                amount=refund_amount,
-                transaction_type='escrow_refund',
-                status='success',
-                related_contract=contract,
-                description=f"Nizo bo'yicha qisman qaytarildi (Split)"
-            )
-
-            # Frilanserga tushgan qism
-            PaymentTransaction.objects.create(
-                user=contract.freelancer,
-                amount=net_payout,
-                transaction_type='escrow_release',
-                status='success',
-                related_contract=contract,
-                description=f"Nizo bo'yicha qisman to'landi (Split). Komissiya: ${fee}"
-            )
 
         else:
             raise ValidationError("Noto'g'ri qaror turi tanlandi.")
@@ -261,4 +130,40 @@ class DisputeResolutionService:
         dispute.status = 'RESOLVED'
         dispute.save()
 
+        return dispute
+
+    @staticmethod
+    def _resolve_token_dispute(dispute, resolution_type):
+        """
+        Token nizosini hal qilish.
+        Bu yerda pul emas, Tokenlar qaytariladi.
+        """
+        session = dispute.session
+        token_amount = session.token_cost
+        
+        student_wallet = Wallet.objects.select_for_update().get(user=session.student)
+        mentor_wallet = Wallet.objects.select_for_update().get(user=session.mentor)
+
+        if resolution_type == 'REFUND_CLIENT': # Talabaga qaytarish
+            # Mentordan yechib, talabaga qaytarish
+            if mentor_wallet.time_tokens >= token_amount:
+                mentor_wallet.time_tokens -= token_amount
+                student_wallet.time_tokens += token_amount
+                
+                mentor_wallet.save()
+                student_wallet.save()
+                
+                dispute.resolution = 'REFUND_CLIENT'
+            else:
+                raise ValidationError("Mentorda yetarli token yo'q (Qaytarib bo'lmaydi).")
+
+        elif resolution_type == 'RELEASE_FREELANCER': # Mentor haqli
+            # Hech narsa o'zgarmaydi, tokenlar allaqachon mentorda
+            dispute.resolution = 'RELEASE_FREELANCER'
+            
+        else:
+            raise ValidationError("Token nizosida faqat to'liq qaytarish yoki qoldirish mumkin.")
+
+        dispute.status = 'RESOLVED'
+        dispute.save()
         return dispute

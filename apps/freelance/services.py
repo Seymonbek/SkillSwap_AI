@@ -11,91 +11,6 @@ from .models import Job
 
 logger = logging.getLogger(__name__)
 
-# client = genai.Client(api_key=settings.GEMINI_API_KEY)
-
-class EscrowService:
-    """
-    Kafil (Escrow) xizmat mantiqlari.
-    Bu yerda pul Hamyondagi (Wallet) usd_balance va frozen_usd orasida harakatlanadi
-    """
-
-    @staticmethod
-    @transaction.atomic # Bu xavfsizlik qismi to'lov yo to'liq amalga ishiriladi yoki umaman bekor qilinadi
-    def fund_milestone(milestone, client):
-        """Mijoz bosqichni pul bilan ta'minlaydi (Pul Escrowga muzlatiladi)"""
-
-        # Tekshiruv
-        if milestone.status == "PENDING":
-            raise ValidationError("Bu bosqich allaqachon muzlatilgan yoki to'langan.")
-        if milestone.contract.client != client:
-            raise ValidationError("Siz faqat o'z loyihangizni moliyalashtira olasiz.")
-
-        # ❗️ MOLIYAVIY QULF (LOCK) - Unicorn daraja
-        # Hamyonni bazadan olayotganda uni boshqa jarayonlar uchun qulflaymiz
-        wallet = client.wallet.__class__.objects.select_for_update().get(id=client.wallet.id)
-
-        # Mijozda yetarli pul bormi ?
-        if wallet.usd_balance < milestone.amount:
-            raise ValidationError("Hamyoningizda yetarli mablag' yo'q, Iltimos. hisobni to'ldiring")
-
-        # Pullarni harakatlantiramiz
-        wallet.usd_balance -= milestone.amount # Mijozning ochiq balansidan yechamiz
-        wallet.frozen_usd += milestone.amount # Muzlatilgan (Escrow) hisobga o'tkazamiz
-        wallet.save()
-
-        # Bosqich holatini o'zgartiramiz
-        milestone.status = "COMPLETED"
-        milestone.save()
-
-        return milestone
-
-
-    @staticmethod
-    @transaction.atomic
-    def release_milestone(milestone, client):
-        """Ish bitgach, Mijoz pulni Frilanserga bo'shatib beradi"""
-
-        # Tekshiruv
-        if milestone.status != "FUNDED":
-            raise ValidationError("Pul hali muzlatilmagan yoki allaqachon to'lab bo'lingan")
-        if milestone.contract.client != client:
-            raise ValidationError("Sizda bunga ruxsat yo'q")
-
-        contract = milestone.contract # Shartnomani olamiz
-
-        # DEADLOCK qotib qolishning oldini olish
-        # Ikkita hamyonni bir vaqtda qulflaganda doim ID bo'yicha tartiblash shart
-        wallet_ids = sorted([client.wallet.id, contract.freelancer.wallet.id])
-
-        # Ikkala hamyonni ham bazadan qulflab (select_for_update) olib ketamiz
-        locked_wallets = client.wallet.__class__.objects.filter(id__in=wallet_ids).select_for_update()
-
-        # Qulflangan hamyonlarni ajratib olamiz
-        client_wallet = [w for w in locked_wallets if w.id == client.wallet.id][0]
-        freelancer_wallet = [w for w in locked_wallets if w.id == contract.freelancer.wallet.id][0]
-
-        # Pullarni harakatlantiramiz
-        client_wallet.frozen_usd -= milestone.amount
-        freelancer_wallet.usd_balance += milestone.amount
-
-        client_wallet.save()
-        freelancer_wallet.save()
-
-        # Bosqich holatini o'zgartiramiz
-        milestone.status = "COMPLETED"
-        milestone.save()
-
-        # Shartnomadagi barcha bosqichlarni tekshiramiz.
-        # agar status 'COMPLETE' bo'lmagan bo'lsa birorta ham bosqich qolmagan bo'lsa:
-        if not contract.milestones.exclude(status='COMPLETED').exists():
-            contract.status = 'COMPLETED'
-            contract.save()
-            contract.job.status = 'COMPLETED'
-            contract.job.save()
-
-        return milestone
-
-
 class AIScopeGeneratorService:
     @staticmethod
     def generate_scope(user_prompt: str) -> dict:
@@ -149,6 +64,46 @@ class AIScopeGeneratorService:
         except Exception as e:
             logger.error(f"Gemini API Error: {str(e)}")
             # Aniqroq xato qaytaramiz
+            raise ValueError(f"AI xizmatida xatolik: {str(e)}")
+
+
+class AIResumeService:
+    """
+    🔥 YANGI: CV Tahlilchisi.
+    Foydalanuvchi CV sini o'qib, unga maslahat beradi.
+    """
+    @staticmethod
+    def analyze_resume(resume_text: str) -> dict:
+        if not settings.GEMINI_API_KEY:
+            raise ValueError("Serverda GEMINI_API_KEY sozlanmagan!")
+
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+
+        system_instruction = """
+        Siz professional HR menejeri va Karyera Maslahatchisisiz.
+        Vazifangiz: Berilgan CV matnini tahlil qilish va uni yaxshilash bo'yicha aniq, amaliy maslahatlar berish.
+        
+        Javobingiz QAT'IY JSON formatida bo'lishi shart:
+        {
+            "score": 85, (0-100 oraliqda baho)
+            "strengths": ["Kuchli tomon 1", "Kuchli tomon 2"],
+            "weaknesses": ["Zaif tomon 1", "Zaif tomon 2"],
+            "suggestions": ["Maslahat 1", "Maslahat 2"],
+            "predicted_role": "Python Backend Developer" (CV ga mos keladigan kasb)
+        }
+        """
+
+        try:
+            response = client.models.generate_content(
+                model='gemini-2.0-flash',
+                contents=f"CV Matni: {resume_text}",
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                ),
+            )
+            return json.loads(response.text)
+        except Exception as e:
             raise ValueError(f"AI xizmatida xatolik: {str(e)}")
 
 

@@ -3,6 +3,7 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 from apps.common.models import BaseModel
 from apps.users.managers import CustomUserManager
+from apps.common.validators import validate_file_type
 
 
 AbstractUser._meta.get_field('username')._unique = False
@@ -17,6 +18,7 @@ class User(AbstractUser):
     username = None
 
     # Email orqali ro'yxatdan o'tishni majburiy va unikal qilamiz
+    # db_index=True allaqachon unique=True bo'lgani uchun shart emas (Postgres o'zi indekslaydi)
     email = models.EmailField(unique=True, verbose_name="Email pochta")
 
     # Tizim logion sifatida email ni qabul qiladi
@@ -29,18 +31,26 @@ class User(AbstractUser):
     objects = CustomUserManager()
 
     # Avater va Bio (Iqtisodiy portret)
-    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True, verbose_name="Profil rasmi")
+    avatar = models.ImageField(upload_to='avatars/', null=True, blank=True, verbose_name="Profil rasmi", validators=[validate_file_type])
     bio = models.TextField(null=True, blank=True, help_text="Foydalanuvchi o'zi, tajribasi va nima qila olishi haqida")
 
     # Reputatsiya (Ikkala olam uchun)
-    barter_rating = models.FloatField(default=0.0, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)], verbose_name="Barter ratingi")
-    freelance_rating = models.FloatField(default=0.0, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)], verbose_name="Freelace ratingi")
+    # 🔥 YANGI: Indekslash (Tezkor qidiruv va saralash uchun)
+    barter_rating = models.FloatField(default=0.0, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)], verbose_name="Barter ratingi", db_index=True)
+    freelance_rating = models.FloatField(default=0.0, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)], verbose_name="Freelace ratingi", db_index=True)
 
     # Gemification & Streaks (olov)
-    streak_days = models.IntegerField(default=0, verbose_name="Ketma-ket kirish kunlari")
+    streak_days = models.IntegerField(default=0, verbose_name="Ketma-ket kirish kunlari", db_index=True)
 
     # Xavfsizlik
-    is_kyc_verified = models.BooleanField(default=False, verbose_name="Shaxsi tasdiqlanganmi?")
+    is_kyc_verified = models.BooleanField(default=False, verbose_name="Shaxsi tasdiqlanganmi?", db_index=True)
+    
+    # 🔥 YANGI: 2FA (Ikki bosqichli himoya)
+    is_two_factor_enabled = models.BooleanField(default=False, verbose_name="2FA yoqilganmi?")
+    two_factor_secret = models.CharField(max_length=32, blank=True, null=True, verbose_name="2FA Maxfiy kalit")
+
+    # 🔥 YANGI: AI Qidiruv uchun Vektor
+    embedding = models.JSONField(null=True, blank=True, verbose_name="AI Vektor")
 
     last_activity = models.DateTimeField(null=True, blank=True)  # Oxirgi marta qachon harakat qildi?
 
@@ -91,12 +101,12 @@ class KYC(BaseModel):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="kyc_data", verbose_name="Foydalanuvchi")
 
     # Hujjat turi (Pasport yoki ID)
-    document_photo = models.ImageField(upload_to='kyc/documents/', verbose_name="Hujjat rasmi")
+    document_photo = models.ImageField(upload_to='kyc/documents/', verbose_name="Hujjat rasmi", validators=[validate_file_type])
 
     # Selfie (Hujjat bilan tushgan rasm)
-    selfie_photo = models.ImageField(upload_to='kyc/selfies/', verbose_name="Selfie rasm")
+    selfie_photo = models.ImageField(upload_to='kyc/selfies/', verbose_name="Selfie rasm", validators=[validate_file_type])
 
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING', verbose_name="Holati")
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING', verbose_name="Holati", db_index=True)
 
     # Agar rad etilsa sababi
     rejection_reason = models.TextField(null=True, blank=True, verbose_name="Rad etilish sababi")
@@ -107,6 +117,40 @@ class KYC(BaseModel):
 
     def __str__(self):
         return f"{self.user.email} - {self.status}"
+
+
+class SkillTest(BaseModel):
+    """
+    🔥 YANGI: Frilanser bo'lish uchun topshiriladigan imtihon.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="skill_tests")
+    skill_name = models.CharField(max_length=100, verbose_name="Ko'nikma nomi (Python, Design)")
+    score = models.IntegerField(verbose_name="To'plagan ball (0-100)")
+    passed = models.BooleanField(default=False, verbose_name="O'tdimi?")
+    
+    certificate_url = models.URLField(blank=True, null=True, verbose_name="Sertifikat havolasi")
+
+    def __str__(self):
+        return f"{self.user.email} - {self.skill_name} ({self.score})"
+
+
+class PortfolioProject(BaseModel):
+    """
+    🔥 YANGI: Foydalanuvchi portfoliosi.
+    AI tomonidan tekshiriladi.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="portfolio_projects")
+    title = models.CharField(max_length=255, verbose_name="Loyiha nomi")
+    description = models.TextField(verbose_name="Loyiha haqida")
+    project_url = models.URLField(verbose_name="Loyiha havolasi (GitHub, Behance)")
+    
+    # AI Tekshiruvi
+    is_verified = models.BooleanField(default=False, verbose_name="AI tomonidan tasdiqlanganmi?")
+    ai_score = models.IntegerField(default=0, verbose_name="AI bahosi (0-100)")
+    ai_feedback = models.TextField(blank=True, null=True, verbose_name="AI xulosasi")
+
+    def __str__(self):
+        return f"{self.title} ({self.ai_score})"
 
 
 class Review(BaseModel):

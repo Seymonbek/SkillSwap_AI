@@ -17,7 +17,7 @@ class ChatRoomSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ChatRoom
-        fields = ['id', 'name', 'participants', 'contract', 'last_message']
+        fields = ['id', 'name', 'participants', 'last_message']
 
     @extend_schema_field(MessageSerializer)
     def get_last_message(self, obj):

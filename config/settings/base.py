@@ -2,6 +2,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 import os
+import sentry_sdk
+from sentry_sdk.integrations.django import DjangoIntegration
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -9,6 +11,16 @@ SECRET_KEY = 'skillswap-ai-ultra-secret-key'
 DEBUG = True
 ALLOWED_HOSTS = ['*']
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+
+# 🔥 YANGI: Sentry (Xatolarni tutish)
+SENTRY_DSN = os.environ.get("SENTRY_DSN", None)
+if SENTRY_DSN:
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        traces_sample_rate=1.0,
+        send_default_pii=True
+    )
 
 
 # APPS - Enterprise structure
@@ -28,6 +40,7 @@ INSTALLED_APPS = [
     'drf_spectacular_sidecar',
     'channels',
     'django_filters',
+    'rest_framework_simplejwt.token_blacklist', # 🔥 YANGI: Token Blacklist
     # Local Apps (Faqat AppConfig orqali bir marta ro'yxatdan o'tkazamiz)
     'apps.common.apps.CommonConfig',
     'apps.users.apps.UsersConfig',
@@ -38,6 +51,8 @@ INSTALLED_APPS = [
     'apps.subscriptions.apps.SubscriptionsConfig',
     'apps.notifications.apps.NotificationsConfig',
     'apps.dispute.apps.DisputeConfig',
+    'apps.moderation.apps.ModerationConfig',
+    'apps.search.apps.SearchConfig',
 ]
 
 MIDDLEWARE = [
@@ -49,7 +64,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    # 'apps.common.middleware.UserActivityMiddleware',
+    'apps.common.middleware.AuditLogMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -72,6 +87,17 @@ CHANNEL_LAYERS = {
 
 DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}}
 
+# 🔥 YANGI: Redis Kesh (Tezlikni oshirish uchun)
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": "redis://127.0.0.1:6379/1", # 1-bazani ishlatamiz (0-baza Celery uchun)
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        }
+    }
+}
+
 # API Docs
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
@@ -88,6 +114,18 @@ REST_FRAMEWORK = {
             'rest_framework.filters.SearchFilter',
             'rest_framework.filters.OrderingFilter',
         ),
+    
+    # 🔥 YANGI: Rate Limiting (Hujumlardan himoya)
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle'
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/minute',  # Ro'yxatdan o'tmaganlar uchun
+        'user': '1000/minute',   # Ro'yxatdan o'tganlar uchun
+        'auth': '5/minute', # 🔥 Login uchun juda qattiq
+        'sensitive': '10/minute', # 🔥 2FA va pul yechish uchun
+    }
 }
 
 SIMPLE_JWT = {
@@ -95,6 +133,8 @@ SIMPLE_JWT = {
     # Bu xavfsizlik uchun muhim. Access token o'g'irlansa ham, 5 daqiqadan keyin yaroqsiz bo'ladi.
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=5),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True, # 🔥 YANGI: Eski tokenlarni qora ro'yxatga olish
 }
 
 # DJOSER SOZLAMALARI (Unicorn qismi)
@@ -128,6 +168,12 @@ SPECTACULAR_SETTINGS = {
         'displayOperationId': False,
         'filter': True,  # ❗️ Tepadagi qidiruv (Search) panelini yoqadi
     },
+    
+    # 🔥 YANGI: Enum nomlarini to'g'rilash (Warninglarni yo'qotish uchun)
+    'ENUM_NAME_OVERRIDES': {
+        'DisputeResolutionEnum': 'apps.dispute.models.Dispute.RESOLUTION_CHOICES',
+        'DisputeStatusEnum': 'apps.dispute.models.Dispute.STATUS_CHOICES',
+    }
 }
 
  # Agar .env faylda bo'lmasa, default qilib 'dummy' qiymat oladi (Server qulamasligi uchun)

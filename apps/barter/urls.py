@@ -1,11 +1,10 @@
 from django.urls import path, include
-from rest_framework.routers import DefaultRouter
-from .views import CategoryViewSet, UserSkillViewSet, BarterSessionViewSet
+from rest_framework.routers import SimpleRouter
+from .views import BarterSessionViewSet, MentorshipRequestViewSet
 
-router = DefaultRouter()
-router.register(r'category', CategoryViewSet)
-router.register(r'user-skill', UserSkillViewSet, basename='user-skill')
-router.register(r'sessions', BarterSessionViewSet, basename='barter-session')
+router = SimpleRouter()
+router.register(r'sessions', BarterSessionViewSet, basename='session')
+router.register(r'mentorship', MentorshipRequestViewSet, basename='mentorship')
 
 urlpatterns = [
     path('', include(router.urls)),

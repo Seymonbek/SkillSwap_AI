@@ -5,12 +5,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework.views import APIView
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import cache_page
 
 from .models import Job, Proposal, Contract, Milestone
 from .serializers import JobSerializer, ProposalSerializer, ContractSerializer, MilestoneSerializer, \
     AIJobPromptSerializer
-from .services import EscrowService, AIScopeGeneratorService, \
-    JobCreationService  # Biz yozgan 100% himoyalangan moliya tizimi
+    
+# TO'G'RILANDI: EscrowService endi payments app ichida
+from apps.payments.services import EscrowService
+from .services import AIScopeGeneratorService, JobCreationService
 
 # ISH E'LONLARI (JOBS)
 @extend_schema_view(
@@ -22,13 +26,21 @@ from .services import EscrowService, AIScopeGeneratorService, \
 )
 
 class JobViewSet(viewsets.ModelViewSet):
-    queryset = Job.objects.all().order_by('-created_at')
+    # 🔥 OPTIMIZATSIYA: select_related('client')
+    # Har bir ish uchun alohida client so'rovi ketmasligi uchun
+    queryset = Job.objects.select_related('client').all().order_by('-created_at')
     serializer_class = JobSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def perform_create(self, serializer):
         # Ish yaratganda avtomatik Mijoz qilib belgilaymiz
-        serializer.save(user=self.request.user)
+        serializer.save(client=self.request.user)
+
+    # 🔥 KESHLASH (5 daqiqa)
+    # Ishlar ro'yxati tez o'zgarishi mumkin, shuning uchun 5 daqiqa yetarli.
+    @method_decorator(cache_page(60 * 5))
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
 
 
 # Takliflar
@@ -47,8 +59,8 @@ class ProposalViewSet(viewsets.ModelViewSet):
         if getattr(self, "swagger_fake_view", False):
             return Proposal.objects.none()
 
-        # Sening eski koding:
-        return Proposal.objects.filter(freelancer=self.request.user)
+        # 🔥 OPTIMIZATSIYA: select_related
+        return Proposal.objects.select_related('freelancer', 'job').filter(freelancer=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(freelancer=self.request.user)
@@ -75,13 +87,14 @@ class ProposalViewSet(viewsets.ModelViewSet):
 )
 
 class ContractViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Contract.objects.all()
+    # 🔥 OPTIMIZATSIYA
+    queryset = Contract.objects.select_related('client', 'freelancer', 'job').all()
     serializer_class = ContractSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
         # Faqat o'zim ishtirok etgan shartnomalar
-        return Contract.objects.filter(client=self.request.user) | Contract.objects.filter(freelancer=self.request.user)
+        return self.queryset.filter(client=self.request.user) | self.queryset.filter(freelancer=self.request.user)
 
 
 # Bosqichlar va escrow
@@ -91,7 +104,8 @@ class ContractViewSet(viewsets.ReadOnlyModelViewSet):
     retrieve=extend_schema(tags=['4. FREELANCE: Moliya va Escrow']),
 )
 class MilestoneViewSet(viewsets.ModelViewSet):
-    queryset = Milestone.objects.all()
+    # 🔥 OPTIMIZATSIYA
+    queryset = Milestone.objects.select_related('contract').all()
     serializer_class = MilestoneSerializer
     permission_classes = [permissions.IsAuthenticated]
 
@@ -108,7 +122,7 @@ class MilestoneViewSet(viewsets.ModelViewSet):
             EscrowService.fund_milestone(milestone, request.user)
             return Response({"message": "Pul muvaffaqiyatli muzlatildi!"})
         except Exception as e:
-            return Response({"error": str(e)}, status==400)
+            return Response({"error": str(e)}, status=400)
 
     @extend_schema(summary="Ishni qabul qilish va Pulni to'lash", tags=['4. FREELANCE: Moliya va Escrow'])
     @action(detail=True, methods=['post'])

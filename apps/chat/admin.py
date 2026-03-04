@@ -3,7 +3,7 @@ from .models import ChatRoom, Message
 
 @admin.register(ChatRoom)
 class ChatRoomAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'contract', 'created_at')
+    list_display = ('id', 'name', 'created_at')
     search_fields = ('name',)
 
 @admin.register(Message)

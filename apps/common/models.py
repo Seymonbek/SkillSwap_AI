@@ -1,6 +1,7 @@
 from django.db import models
 import uuid
-
+from django.conf import settings
+from django.core.validators import MinValueValidator, MaxValueValidator
 
 class SoftDeleteManager(models.Manager):
     """
@@ -8,7 +9,6 @@ class SoftDeleteManager(models.Manager):
     obyektlarni qaytarishni ta'minlaydi.
     """
     def get_queryset(self):
-    # Super() orqali ota-klassdagi standart get_queryset'ni olib, uni filtrlash
         return super().get_queryset().filter(is_delete=False)
 
 
@@ -17,25 +17,71 @@ class BaseModel(models.Model):
         Barcha modellar uchun asosiy Ota-Model (Base Model).
         Har bir jadvalda avtomatik ID (UUID) va vaqt bo'lishini ta'minlaydi.
     """
-
-    # Xavfsizlik uchun oddiy raqamli ID emas, UUID ishlatamiz (masalan: 123e4567-e89b-12d3-a456-426614174000)
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False, unique=True)
-
-    # Qachon yaratilgani avtomatik yoziladi
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Yaratilgan vaqt")
-
-    # Qachon oxirgi marta tahrirlangani (avtomatik yangilanadi)
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Yanilangan vaqt")
-
-    # Bu analitik va xavfsizlik uchun muhim masalan kimgadir pul to'lagan odamni o'chirib yubormaslik uchun bazadan o'chirmaymiz, faqat "o'chirilgan" deb belgilaymiz
     is_delete = models.BooleanField(default=False, verbose_name="O'chirilganmi")
-
-    # Bunda .object.all() faqat aktivlarni qaytaradio
     objects = SoftDeleteManager()
-
-    # Agar o'chirilganlari ham olish kerak bo'lsa shundan foydalanamiz
     all_objects = models.Manager()
 
     class Meta:
-        abstract = True # Bu jadval sifatida bazada yaratilmaydi, faqat meros olish uchun xizmat qiladi
+        abstract = True
         ordering = ['-created_at']
+
+
+class AuditLog(models.Model):
+    """
+    Tizimdagi barcha muhim o'zgarishlar tarixi.
+    """
+    ACTION_CHOICES = (
+        ('CREATE', 'Yaratish'),
+        ('UPDATE', 'O\'zgartirish'),
+        ('DELETE', 'O\'chirish'),
+        ('LOGIN', 'Kirish'),
+        ('LOGOUT', 'Chiqish'),
+        ('SENSITIVE', 'Muhim amal'),
+    )
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='audit_logs')
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES)
+    target_model = models.CharField(max_length=100, blank=True, null=True)
+    target_id = models.CharField(max_length=100, blank=True, null=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(null=True, blank=True)
+    details = models.JSONField(default=dict, blank=True)
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-timestamp']
+
+    def __str__(self):
+        return f"{self.actor} - {self.action} - {self.target_model}"
+
+
+class PlatformSettings(models.Model):
+    """
+    🔥 YANGI: Admin boshqaradigan sozlamalar.
+    Bu yerda faqat bitta yozuv bo'ladi (Singleton model).
+    """
+    freelance_commission_default = models.DecimalField(max_digits=5, decimal_places=2, default=10.00, verbose_name="Freelance Komissiyasi (Oddiy user, %)")
+    freelance_commission_pro = models.DecimalField(max_digits=5, decimal_places=2, default=5.00, verbose_name="Freelance Komissiyasi (PRO user, %)")
+    barter_commission = models.DecimalField(max_digits=5, decimal_places=2, default=1.00, verbose_name="Barter Komissiyasi (Token)")
+    
+    # Boshqa sozlamalar
+    premium_job_cost = models.IntegerField(default=50, verbose_name="Premium E'lon narxi (Token)")
+
+    def save(self, *args, **kwargs):
+        # Faqat bitta yozuv bo'lishini ta'minlaymiz
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        # Sozlamalarni oson olish uchun
+        obj, created = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self):
+        return "Platforma Sozlamalari"
+
+    class Meta:
+        verbose_name_plural = "Platforma Sozlamalari"

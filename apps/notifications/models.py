@@ -1,28 +1,28 @@
 from django.db import models
-from django.conf import settings
 from apps.common.models import BaseModel
-
+from django.conf import settings
 
 class Notification(BaseModel):
+    """
+    Foydalanuvchiga yuborilgan barcha xabarnomalar tarixi.
+    """
     TYPE_CHOICES = (
-        ('success', '🟢 Muvaffaqiyatli'),
-        ('info', '🔵 Ma\'lumot'),
-        ('warning', '🟠 Ogohlantirish'),
-        ('error', '🔴 Xatolik'),
+        ('SYSTEM', 'Tizim xabari'),
+        ('PAYMENT', 'To\'lov va Moliya'),
+        ('DISPUTE', 'Nizo va Moderatsiya'),
+        ('CHAT', 'Yangi xabar'),
+        ('BARTER', 'Barter taklifi'),
+        ('FREELANCE', 'Ish taklifi'),
     )
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
-    title = models.CharField(max_length=255)  # Masalan: "To'lov qabul qilindi"
-    message = models.TextField()  # Masalan: "Sizning hisobingizdan 10$ yechildi."
-    notification_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='info')
-
-    is_read = models.BooleanField(default=False)  # O'qildimi?
-
-    # Qo'shimcha: Xabarni bosganda qayerga borish kerak?
-    link = models.CharField(max_length=255, blank=True, null=True)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    title = models.CharField(max_length=255)
+    message = models.TextField()
+    notification_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='SYSTEM')
+    is_read = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.user} - {self.title}"
+        return f"{self.recipient} - {self.title}"
