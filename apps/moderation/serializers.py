@@ -61,3 +61,31 @@ class AdminUserSerializer(serializers.ModelSerializer):
             'is_banned', 'date_joined', 'last_login',
             'kyc_status', 'wallet_balance'
         ]
+
+
+# ===== ANALYTICS SERIALIZERS (Swagger uchun) =====
+
+class AnalyticsRevenueSerializer(serializers.Serializer):
+    """Kunlik tushum hisoboti uchun javob formati."""
+    date = serializers.DateField()
+    escrow_release = serializers.DecimalField(max_digits=14, decimal_places=2)
+    token_purchase = serializers.DecimalField(max_digits=14, decimal_places=2)
+    subscription = serializers.DecimalField(max_digits=14, decimal_places=2)
+    total = serializers.DecimalField(max_digits=14, decimal_places=2)
+
+
+class AnalyticsTokenSerializer(serializers.Serializer):
+    """Token aylanmasi statistikasi uchun javob formati."""
+    total_tokens_in_circulation = serializers.DecimalField(max_digits=14, decimal_places=2)
+    total_tokens_burned = serializers.DecimalField(max_digits=14, decimal_places=2)
+    total_tokens_purchased = serializers.DecimalField(max_digits=14, decimal_places=2)
+
+
+class AnalyticsPlatformStatsSerializer(serializers.Serializer):
+    """Platforma statistikasi uchun javob formati."""
+    total_users = serializers.IntegerField()
+    active_users_30d = serializers.IntegerField()
+    total_contracts = serializers.IntegerField()
+    completed_contracts = serializers.IntegerField()
+    active_disputes = serializers.IntegerField()
+    total_barter_sessions = serializers.IntegerField()

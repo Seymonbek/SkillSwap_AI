@@ -1,6 +1,10 @@
 from django.db.models import Count
+from django.utils import timezone
+from datetime import timedelta
 from apps.common.models import AuditLog
 from apps.users.models import Review
+from apps.freelance.models import Contract
+
 
 class FraudDetectionService:
     """
@@ -34,7 +38,55 @@ class FraudDetectionService:
     def detect_suspicious_activity(user):
         """
         Foydalanuvchining shubhali harakatlarini aniqlaydi.
+        Returns: list[dict] — aniqlangan shubhali holatlar ro'yxati
         """
-        # Masalan: 1 soat ichida 10 ta shartnoma tuzish (imkonsiz)
-        # Yoki bitta IP dan 5 ta har xil akkauntga kirish
-        pass # Kelajakda murakkab AI logikasi qo'shiladi
+        alerts = []
+        now = timezone.now()
+        one_hour_ago = now - timedelta(hours=1)
+        one_day_ago = now - timedelta(days=1)
+
+        # 1. 1 soat ichida 5+ ta shartnoma tuzish (Bot yoki firibgar)
+        recent_contracts = Contract.objects.filter(
+            client=user,
+            created_at__gte=one_hour_ago
+        ).count()
+        if recent_contracts >= 5:
+            alerts.append({
+                'type': 'RAPID_CONTRACTS',
+                'severity': 'HIGH',
+                'message': f"1 soat ichida {recent_contracts} ta shartnoma tuzilgan.",
+            })
+
+        # 2. 1 kun ichida 10+ ta review yozish (Soxta reyting)
+        recent_reviews = Review.objects.filter(
+            reviewer=user,
+            created_at__gte=one_day_ago
+        ).count()
+        if recent_reviews >= 10:
+            alerts.append({
+                'type': 'RAPID_REVIEWS',
+                'severity': 'MEDIUM',
+                'message': f"1 kun ichida {recent_reviews} ta reyting yozilgan.",
+            })
+
+        # 3. 1 IP dan 3+ ta har xil akkaunt kirgan
+        user_ips = AuditLog.objects.filter(
+            actor=user,
+            timestamp__gte=one_day_ago
+        ).values_list('ip_address', flat=True).distinct()
+
+        for ip in user_ips:
+            if ip:
+                accounts_same_ip = AuditLog.objects.filter(
+                    ip_address=ip,
+                    timestamp__gte=one_day_ago
+                ).values('actor').distinct().count()
+                if accounts_same_ip >= 3:
+                    alerts.append({
+                        'type': 'SHARED_IP',
+                        'severity': 'HIGH',
+                        'message': f"IP {ip} dan {accounts_same_ip} ta har xil akkaunt kirgan.",
+                    })
+                    break  # Bitta xabar yetarli
+
+        return alerts

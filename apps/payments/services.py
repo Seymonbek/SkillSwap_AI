@@ -72,15 +72,13 @@ class EscrowService:
         client_wallet = next(w for w in locked_wallets if w.id == client.wallet.id)
         freelancer_wallet = next(w for w in locked_wallets if w.id == freelancer.wallet.id)
 
-        # 🔥 DINAMIK KOMISSIYA
-        settings = PlatformSettings.load()
+        # 🔥 DINAMIK KOMISSIYA + PRO TEKSHIRUVI
+        platform_settings = PlatformSettings.load()
         
-        # Agar frilanser PRO bo'lsa, kamroq komissiya
-        # (Hozircha User modelida is_pro maydoni yo'q, lekin subscription app orqali tekshirish mumkin)
-        # Sodda variant:
-        is_pro = False # Keyinchalik subscriptions app dan olamiz
+        # PRO obunachi borligini tekshiramiz (subscriptions app dan)
+        is_pro = freelancer.subscriptions.filter(is_active=True).exists()
         
-        commission_percent = settings.freelance_commission_pro if is_pro else settings.freelance_commission_default
+        commission_percent = platform_settings.freelance_commission_pro if is_pro else platform_settings.freelance_commission_default
         
         fee = milestone.amount * (commission_percent / 100)
         payout = milestone.amount - fee

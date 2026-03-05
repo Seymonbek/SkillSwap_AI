@@ -1,1 +1,33 @@
-from .base import *
+"""
+Lokal ishlab chiqish uchun sozlamalar.
+SQLite va InMemory Channel Layer ishlatadi — PostgreSQL/Redis shart emas.
+
+Ishlatish: python manage.py runserver --settings=config.settings.local
+"""
+from .base import *  # noqa: F401, F403
+
+DEBUG = True
+
+# Lokal da SQLite ishlatamiz (PostgreSQL o'rnatish shart emas)
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.sqlite3',
+        'NAME': BASE_DIR / 'db.sqlite3',
+    }
+}
+
+# Lokal da InMemory Channel Layer (Redis shart emas)
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer"
+    }
+}
+
+# Lokal da barcha originlardan ruxsat beramiz
+CORS_ALLOW_ALL_ORIGINS = True
+
+# Lokal da emaillar konsolga (terminalga) chiqadi
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+# Lokal da logging faylga yozilmasin
+LOGGING = {}

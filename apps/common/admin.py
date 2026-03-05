@@ -3,6 +3,18 @@ from .models import PlatformSettings, AuditLog
 
 @admin.register(PlatformSettings)
 class PlatformSettingsAdmin(admin.ModelAdmin):
+    fieldsets = (
+        ("Asosiy Komissiyalar", {
+            "fields": ("freelance_commission_default", "freelance_commission_pro", "barter_commission", "premium_job_cost")
+        }),
+        ("Fayl va Media (Storage Bankruptcy)", {
+            "fields": ("max_submission_file_mb", "max_dispute_evidence_mb", "media_retention_days")
+        }),
+        ("Token Freeze (Anti-Inflyatsiya)", {
+            "fields": ("token_reactivation_fee",)
+        }),
+    )
+
     # Faqat bitta yozuv bo'lishi kerak, shuning uchun qo'shish va o'chirishni taqiqlaymiz
     def has_add_permission(self, request):
         # Agar allaqachon bitta bo'lsa, boshqa qo'shib bo'lmaydi

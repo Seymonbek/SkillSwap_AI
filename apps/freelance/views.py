@@ -1,3 +1,4 @@
+from django.db import models as db_models
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.generics import GenericAPIView
@@ -7,14 +8,20 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework.views import APIView
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
+from django.utils import timezone
+from datetime import timedelta
 
-from .models import Job, Proposal, Contract, Milestone
-from .serializers import JobSerializer, ProposalSerializer, ContractSerializer, MilestoneSerializer, \
-    AIJobPromptSerializer
+from .models import Job, Proposal, Contract, Milestone, WorkSubmission
+from .serializers import (
+    JobSerializer, ProposalSerializer, ContractSerializer, MilestoneSerializer,
+    AIJobPromptSerializer, ResumeAnalyzerSerializer,
+    WorkSubmissionSerializer, RevisionRequestSerializer
+)
     
 # TO'G'RILANDI: EscrowService endi payments app ichida
 from apps.payments.services import EscrowService
-from .services import AIScopeGeneratorService, JobCreationService
+from .services import AIScopeGeneratorService, JobCreationService, AIResumeService
+from .delivery import DeliveryService
 
 # ISH E'LONLARI (JOBS)
 @extend_schema_view(
@@ -28,7 +35,7 @@ from .services import AIScopeGeneratorService, JobCreationService
 class JobViewSet(viewsets.ModelViewSet):
     # 🔥 OPTIMIZATSIYA: select_related('client')
     # Har bir ish uchun alohida client so'rovi ketmasligi uchun
-    queryset = Job.objects.select_related('client').all().order_by('-created_at')
+    # queryset = Job.objects.select_related('client').all().order_by('-created_at') # Moved to get_queryset
     serializer_class = JobSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
@@ -38,9 +45,19 @@ class JobViewSet(viewsets.ModelViewSet):
 
     # 🔥 KESHLASH (5 daqiqa)
     # Ishlar ro'yxati tez o'zgarishi mumkin, shuning uchun 5 daqiqa yetarli.
-    @method_decorator(cache_page(60 * 5))
+    @extend_schema(summary="Cached list of jobs")
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
+
+    def get_queryset(self):
+        qs = Job.objects.select_related('client').all().order_by('-created_at')
+        # 🔥 EARLY ACCESS: PRO bo'lmagan userlar faqat 1 soatdan eski ishlarni ko'radi
+        if self.request.user.is_authenticated:
+            is_pro = self.request.user.subscriptions.filter(is_active=True).exists()
+            if not is_pro:
+                one_hour_ago = timezone.now() - timedelta(hours=1)
+                qs = qs.filter(created_at__lte=one_hour_ago)
+        return qs
 
 
 # Takliflar
@@ -207,4 +224,110 @@ class GenerateAndSaveScopeAPIView(GenericAPIView):
             return Response(
                 {"success": False, "error": str(e)},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class ResumeAnalyzerAPIView(GenericAPIView):
+    """
+    🔥 AI Resume Analyzer — CV ni tahlil qilish.
+    Gemini orqali frilanserning CV sini professional tarzda baholaydi.
+    """
+    permission_classes = [IsAuthenticated]
+    serializer_class = ResumeAnalyzerSerializer
+
+    @extend_schema(
+        summary="AI orqali CV tahlil qilish",
+        description="CV matnini yuborasiz, AI sizga kuchli va kuchsiz tomonlarni aytadi.",
+        tags=['4. FREELANCE: AI Xizmatlari'],
+    )
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            analysis = AIResumeService.analyze_resume(
+                resume_text=serializer.validated_data['resume_text']
+            )
+            return Response({
+                "success": True,
+                "analysis": analysis,
+            })
+        except Exception as e:
+            return Response(
+                {"success": False, "error": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+# 📦 ISHNI TOPSHIRISH (Work Submission)
+class WorkSubmissionViewSet(viewsets.ModelViewSet):
+    """
+    📦 Frilanser ishni topshiradi, Mijoz qabul/rad qiladi.
+    
+    - POST /submissions/ — Yangi ish topshirish
+    - GET /submissions/ — Barcha topshiriqlar
+    - POST /submissions/{id}/approve/ — Mijoz qabul qiladi
+    - POST /submissions/{id}/request-revision/ — Mijoz qayta ishlashni so'raydi
+    """
+    serializer_class = WorkSubmissionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return WorkSubmission.objects.none()
+        user = self.request.user
+        return WorkSubmission.objects.filter(
+            db_models.Q(freelancer=user) | db_models.Q(contract__client=user)
+        ).select_related('contract', 'freelancer')
+
+    def perform_create(self, serializer):
+        """Frilanser ishni topshiradi."""
+        contract = serializer.validated_data['contract']
+        submission = DeliveryService.submit_work(
+            contract=contract,
+            freelancer=self.request.user,
+            file=serializer.validated_data.get('file'),
+            link=serializer.validated_data.get('link', ''),
+            comment=serializer.validated_data.get('comment', ''),
+        )
+        return submission
+
+    @action(detail=True, methods=['post'], url_path='approve')
+    def approve(self, request, pk=None):
+        """Mijoz ishni qabul qiladi → Pul Escrow dan frilanserga o'tadi."""
+        submission = self.get_object()
+        try:
+            DeliveryService.approve_submission(submission, request.user)
+            return Response(
+                {"detail": "Ish muvaffaqiyatli qabul qilindi! Pul frilanserga o'tkazildi."},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {"detail": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+    @action(detail=True, methods=['post'], url_path='request-revision',
+            serializer_class=RevisionRequestSerializer)
+    def request_revision(self, request, pk=None):
+        """Mijoz qayta ishlashni so'raydi."""
+        submission = self.get_object()
+        serializer = RevisionRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            DeliveryService.request_revision(
+                submission=submission,
+                client=request.user,
+                feedback=serializer.validated_data['feedback']
+            )
+            return Response(
+                {"detail": "Qayta ishlash so'rovi yuborildi. Frilanser xabardor qilindi."},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {"detail": str(e)},
+                status=status.HTTP_400_BAD_REQUEST
             )

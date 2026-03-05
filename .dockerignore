@@ -1,0 +1,11 @@
+.venv
+.git
+.github
+.idea
+__pycache__
+*.pyc
+*.pyo
+db.sqlite3
+.env
+*.md
+.dockerignore

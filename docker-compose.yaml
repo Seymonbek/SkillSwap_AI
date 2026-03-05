@@ -1,7 +1,102 @@
 version: '3.8'
 
 services:
+  # ===== MA'LUMOTLAR BAZASI =====
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: skillswap_db
+      POSTGRES_USER: skillswap_user
+      POSTGRES_PASSWORD: skillswap_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skillswap_user -d skillswap_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ===== REDIS (Kesh + Celery + WebSocket) =====
   redis:
     image: redis:7-alpine
+    restart: always
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ===== DJANGO WEB APP (Daphne ASGI) =====
+  web:
+    build: .
+    restart: always
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - DB_HOST=db
+      - DB_NAME=skillswap_db
+      - DB_USER=skillswap_user
+      - DB_PASSWORD=skillswap_pass
+      - REDIS_URL=redis://redis:6379/2
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - static_files:/app/staticfiles
+      - media_files:/app/media
+
+  # ===== CELERY WORKER (Asinxron vazifalar) =====
+  celery_worker:
+    build: .
+    restart: always
+    command: celery -A config worker -l info
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - DB_HOST=db
+      - DB_NAME=skillswap_db
+      - DB_USER=skillswap_user
+      - DB_PASSWORD=skillswap_pass
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ===== CELERY BEAT (Jadvallashgan vazifalar) =====
+  celery_beat:
+    build: .
+    restart: always
+    command: celery -A config beat -l info
+    env_file:
+      - .env
+    environment:
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - DB_HOST=db
+      - DB_NAME=skillswap_db
+      - DB_USER=skillswap_user
+      - DB_PASSWORD=skillswap_pass
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  static_files:
+  media_files:

@@ -2,16 +2,19 @@ Django==5.0.2
 djangorestframework==3.14.0
 django-cors-headers==4.3.1
 drf-spectacular==0.27.1
+drf-spectacular-sidecar
 psycopg2-binary==2.9.9
 Pillow==10.2.0
 daphne==4.0.0
 django-environ==0.11.2
 
 channels
+channels-redis
 djangorestframework-simplejwt
+djoser
 stripe
 django-filter
-openai
+google-genai
 protobuf
 pyotp
 qrcode
@@ -19,3 +22,4 @@ django-redis
 numpy
 sentry-sdk[django]
 python-magic
+gunicorn

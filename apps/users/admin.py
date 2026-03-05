@@ -11,7 +11,7 @@ class UserAdmin(admin.ModelAdmin):
 # 2. Wallet (Hamyon) admini
 @admin.register(Wallet)
 class WalletAdmin(admin.ModelAdmin):
-    list_display = ('user', 'time_tokens', 'usd_balance', 'frozen_usd')
+    list_display = ('user', 'time_tokens', 'frozen_tokens', 'usd_balance', 'frozen_usd')
     search_fields = ('user__email',) # Userning emaili orqali hamyonni qidirish
 
 # 3. KYC (Hujjatlarni tasdiqlash) admini

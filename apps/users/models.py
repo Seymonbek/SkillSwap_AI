@@ -42,6 +42,13 @@ class User(AbstractUser):
     # Gemification & Streaks (olov)
     streak_days = models.IntegerField(default=0, verbose_name="Ketma-ket kirish kunlari", db_index=True)
 
+    # 🔥 YANGI: Trust Score (Ishonch darajasi: 0.00 - 100.00)
+    trust_score = models.DecimalField(
+        max_digits=5, decimal_places=2, default=0.00,
+        validators=[MinValueValidator(0.00)],
+        verbose_name="Trust Score (Ishonch darajasi)"
+    )
+
     # Xavfsizlik
     is_kyc_verified = models.BooleanField(default=False, verbose_name="Shaxsi tasdiqlanganmi?", db_index=True)
     
@@ -80,9 +87,12 @@ class Wallet(BaseModel):
     # Mijoz pulni to'laganda avval shu yerga tushadi va ish bitguncha "muzlab" turadi.
     frozen_usd = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, validators=[MinValueValidator(0.00)], verbose_name="Muzlatilgan pullar (Escroe)")
 
+    # 🧊 MUZLATILGAN TOKENLAR (Token Freeze — Soft Degradation)
+    # Harakatsiz tokenlar yo'qotilmaydi, muzlatiladi. Foydalanuvchi faollikni tiklasa, tokenlar qaytadi.
+    frozen_tokens = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Muzlatilgan tokenlar (🧊)")
 
     def __str__(self):
-        return f"Hamyon: {self.user.email} | ⏳ {self.time_tokens} | 💵 ${self.usd_balance}"
+        return f"Hamyon: {self.user.email} | ⏳ {self.time_tokens} | 🧊 {self.frozen_tokens} | 💵 ${self.usd_balance}"
 
 
 # apps/users/models.py ichiga qo'shing

@@ -9,7 +9,9 @@ class BarterSession(BaseModel):
     """
     STATUS_CHOICES = (
         ('PENDING', 'Kutilmoqda'),
+        ('SCHEDULED', 'Rejalashtirilgan'),
         ('CONFIRMED', 'Tasdiqlandi'),
+        ('IN_PROGRESS', 'Jarayonda (Dars boshlanganlar)'),
         ('COMPLETED', 'Tugallandi'),
         ('CANCELLED', 'Bekor qilindi'),
     )
@@ -25,6 +27,11 @@ class BarterSession(BaseModel):
 
     # Tokenlar dars tugagach hisoblanadi
     token_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="Dars narxi (Token)")
+
+    # 🔥 Live Time Tracking (services.py da ishlatiladi)
+    started_at = models.DateTimeField(null=True, blank=True, verbose_name="Dars boshlangan vaqt")
+    ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Dars tugagan vaqt")
+    earned_tokens = models.IntegerField(default=0, verbose_name="Ishlangan tokenlar")
 
     def __str__(self):
         return f"{self.mentor} -> {self.student}: {self.topic}"

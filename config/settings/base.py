@@ -7,9 +7,9 @@ from sentry_sdk.integrations.django import DjangoIntegration
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-SECRET_KEY = 'skillswap-ai-ultra-secret-key'
-DEBUG = True
-ALLOWED_HOSTS = ['*']
+SECRET_KEY = os.environ.get('SECRET_KEY', 'skillswap-ai-dev-key-change-in-production')
+DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
+ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '*').split(',')
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 # 🔥 YANGI: Sentry (Xatolarni tutish)
@@ -68,7 +68,9 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = 'config.urls'
-CORS_ALLOW_ALL_ORIGINS = True
+# Production da CORS_ALLOWED_ORIGINS ishlatiladi, dev da hammaga ruxsat
+CORS_ALLOW_ALL_ORIGINS = DEBUG
+CORS_ALLOWED_ORIGINS = os.environ.get('CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000').split(',')
 
 TEMPLATES = [
     {'BACKEND': 'django.template.backends.django.DjangoTemplates', 'DIRS': [], 'APP_DIRS': True,
@@ -81,11 +83,23 @@ ASGI_APPLICATION = 'config.asgi.application'
 
 CHANNEL_LAYERS = {
     "default": {
-        "BACKEND": "channels.layers.InMemoryChannelLayer"
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [os.environ.get('REDIS_URL', 'redis://127.0.0.1:6379/2')],
+        },
     }
 }
 
-DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}}
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.environ.get('DB_NAME', 'skillswap_db'),
+        'USER': os.environ.get('DB_USER', 'skillswap_user'),
+        'PASSWORD': os.environ.get('DB_PASSWORD', 'skillswap_pass'),
+        'HOST': os.environ.get('DB_HOST', 'localhost'),
+        'PORT': os.environ.get('DB_PORT', '5432'),
+    }
+}
 
 # 🔥 YANGI: Redis Kesh (Tezlikni oshirish uchun)
 CACHES = {
@@ -188,27 +202,126 @@ TIME_ZONE = 'Asia/Tashkent'
 USE_I18N = True
 USE_TZ = True
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 
+# ☁️ CLOUD STORAGE (AWS S3) SOZLAMALARI
+USE_S3 = os.getenv('USE_S3') == 'True'
+
+if USE_S3:
+    # AWS asosiy kalitlari
+    AWS_ACCESS_KEY_ID = os.getenv('AWS_ACCESS_KEY_ID')
+    AWS_SECRET_ACCESS_KEY = os.getenv('AWS_SECRET_ACCESS_KEY')
+    AWS_STORAGE_BUCKET_NAME = os.getenv('AWS_STORAGE_BUCKET_NAME')
+    
+    # AWS xavfsizlik va caching
+    AWS_DEFAULT_ACL = None
+    AWS_S3_FILE_OVERWRITE = False
+    
+    # URL sozlamalari
+    AWS_S3_CUSTOM_DOMAIN = f'{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com'
+    
+    # Django storages ulanishi
+    DEFAULT_FILE_STORAGE = 'storages.backends.s3boto3.S3Boto3Storage'
+    
+    # Media fayllar URL'i S3 orqali
+    MEDIA_URL = f'https://{AWS_S3_CUSTOM_DOMAIN}/'
 
 
-CELERY_BROKER_URL = 'redis://127.0.0.1:6379/0'  # Redis manzili
-CELERY_RESULT_BACKEND = 'redis://127.0.0.1:6379/0'
+# Email sozlamalari (env orqali boshqariladi)
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587))
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'SkillSwap AI <noreply@skillswap.ai>')
+
+# Logging konfiguratsiyasi
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'verbose': {
+            'format': '[{asctime}] {levelname} {name} {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'verbose',
+        },
+        'file': {
+            'class': 'logging.FileHandler',
+            'filename': BASE_DIR / 'logs' / 'skillswap.log',
+            'formatter': 'verbose',
+        },
+    },
+    'root': {
+        'handlers': ['console'],
+        'level': 'INFO',
+    },
+    'loggers': {
+        'django': {
+            'handlers': ['console'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+        'apps': {
+            'handlers': ['console', 'file'],
+            'level': 'INFO',
+            'propagate': False,
+        },
+    },
+}
+
+
+
+
+CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', 'redis://127.0.0.1:6379/0')
 CELERY_ACCEPT_CONTENT = ['application/json']
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TASK_SERIALIZER = 'json'
-CELERY_TIMEZONE = 'Asia/Tashkent' # O'zbekiston vaqti bilan ishlashi uchun
+CELERY_TIMEZONE = 'Asia/Tashkent'
 
-# Scheduled tasks (Har kuni ishlaydigan vazifalar)
+# Scheduled tasks (Avtomatlashtirilgan vazifalar)
+from celery.schedules import crontab
+
 CELERY_BEAT_SCHEDULE = {
+    # Har kuni soat 00:00 da obunalarni tekshirish
     'check_subscriptions_daily': {
         'task': 'apps.subscriptions.tasks.check_expired_subscriptions',
-        'schedule': 86400.0, # Har 24 soatda (yoki crontab ishlatish mumkin)
+        'schedule': crontab(hour=0, minute=0),
     },
-    # 🔥 YANGI ROBOT
+    # Har kuni soat 00:30 da streakni tekshirish
     'check_streaks_daily': {
         'task': 'apps.users.tasks.check_user_streaks',
-        'schedule': 86400.0, # Har 24 soatda
+        'schedule': crontab(hour=0, minute=30),
+    },
+    # 🔥 Har kuni soat 01:00 da Trust Score qayta hisoblash (BATCH REJIMDA)
+    'recalculate_trust_scores_daily': {
+        'task': 'apps.moderation.tasks.recalculate_trust_scores',
+        'schedule': crontab(hour=1, minute=0),
+    },
+    # 🔥 Har soatda firibgarlikni tekshirish
+    'run_fraud_detection_hourly': {
+        'task': 'apps.moderation.tasks.run_fraud_detection',
+        'schedule': crontab(minute=0),  # Har soatning 0-daqiqasida
+    },
+    # 🧊 Har dushanbada soat 03:00 da faol bo'lmaganlar tokenini MUZLATISH (Freeze)
+    'freeze_inactive_tokens_weekly': {
+        'task': 'apps.barter.tasks.freeze_inactive_tokens',
+        'schedule': crontab(hour=3, minute=0, day_of_week=1),  # Dushanba
+    },
+    # 🗑️ Har kuni soat 04:00 da eski media fayllarni tozalash
+    'cleanup_old_media_daily': {
+        'task': 'apps.common.tasks.cleanup_old_media',
+        'schedule': crontab(hour=4, minute=0),
     },
 }
+

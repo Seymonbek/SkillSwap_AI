@@ -6,7 +6,12 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from apps.dispute.models import Dispute
 from apps.dispute.services import DisputeResolutionService
 from apps.users.models import KYC, User
-from .serializers import AdminDisputeSerializer, AdminKYCSerializer, AdminUserSerializer
+from .serializers import (
+    AdminDisputeSerializer, AdminKYCSerializer, AdminUserSerializer,
+    AnalyticsRevenueSerializer, AnalyticsTokenSerializer, AnalyticsPlatformStatsSerializer,
+)
+from .analytics import AnalyticsService
+
 
 @extend_schema_view(
     list=extend_schema(tags=['5. MODERATSIYA: Nizolar (Disputes)']),
@@ -119,3 +124,41 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
         
         user.save()
         return Response({"message": msg})
+
+
+class AdminAnalyticsViewSet(viewsets.ViewSet):
+    """
+    🔥 Admin Dashboard — Moliyaviy hisobotlar va platforma statistikasi.
+    """
+    permission_classes = [permissions.IsAdminUser]
+
+    @extend_schema(
+        summary="Kunlik tushum hisoboti",
+        tags=['5. MODERATSIYA: Analitika (Analytics)'],
+        responses={200: AnalyticsRevenueSerializer(many=True)},
+    )
+    @action(detail=False, methods=['get'], url_path='revenue')
+    def revenue(self, request):
+        days = int(request.query_params.get('days', 30))
+        data = AnalyticsService.get_daily_revenue(days=days)
+        return Response(data)
+
+    @extend_schema(
+        summary="Token aylanmasi statistikasi",
+        tags=['5. MODERATSIYA: Analitika (Analytics)'],
+        responses={200: AnalyticsTokenSerializer},
+    )
+    @action(detail=False, methods=['get'], url_path='tokens')
+    def token_circulation(self, request):
+        data = AnalyticsService.get_token_circulation()
+        return Response(data)
+
+    @extend_schema(
+        summary="Platforma statistikasi",
+        tags=['5. MODERATSIYA: Analitika (Analytics)'],
+        responses={200: AnalyticsPlatformStatsSerializer},
+    )
+    @action(detail=False, methods=['get'], url_path='stats')
+    def platform_stats(self, request):
+        data = AnalyticsService.get_platform_stats()
+        return Response(data)

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Job, Proposal, Contract, Milestone
+from .models import Job, Proposal, Contract, Milestone, WorkSubmission
 
 @admin.register(Job)
 class JobAdmin(admin.ModelAdmin):
@@ -14,9 +14,17 @@ class ProposalAdmin(admin.ModelAdmin):
 
 @admin.register(Contract)
 class ContractAdmin(admin.ModelAdmin):
-    list_display = ('job', 'client', 'freelancer', 'total_amount', 'status')
+    list_display = ('job', 'client', 'freelancer', 'total_amount', 'status', 'ai_disclaimer_client', 'ai_disclaimer_freelancer')
+    list_filter = ('status', 'ai_disclaimer_client', 'ai_disclaimer_freelancer')
 
 @admin.register(Milestone)
 class MilestoneAdmin(admin.ModelAdmin):
     list_display = ('contract', 'title', 'amount', 'status')
     list_filter = ('status',)
+
+@admin.register(WorkSubmission)
+class WorkSubmissionAdmin(admin.ModelAdmin):
+    list_display = ('contract', 'freelancer', 'status', 'revision_number', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('freelancer__email', 'comment')
+    readonly_fields = ('contract', 'freelancer', 'file', 'link', 'comment', 'revision_number', 'created_at')

@@ -68,6 +68,14 @@ class PlatformSettings(models.Model):
     
     # Boshqa sozlamalar
     premium_job_cost = models.IntegerField(default=50, verbose_name="Premium E'lon narxi (Token)")
+    max_submission_file_mb = models.PositiveIntegerField(default=50, verbose_name="Maks fayl hajmi (MB)")
+
+    # 🧊 Token Freeze sozlamalari
+    token_reactivation_fee = models.PositiveIntegerField(default=5, verbose_name="Token reaktivatsiya jarimasi (Token)")
+
+    # 💾 Media Lifecycle sozlamalari (Storage Bankruptcy himoyasi)
+    max_dispute_evidence_mb = models.PositiveIntegerField(default=20, verbose_name="Maks nizo dalil hajmi (MB)")
+    media_retention_days = models.PositiveIntegerField(default=90, verbose_name="Eski media saqlash muddati (kun)")
 
     def save(self, *args, **kwargs):
         # Faqat bitta yozuv bo'lishini ta'minlaymiz
