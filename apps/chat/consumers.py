@@ -56,6 +56,10 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def disconnect(self, close_code):
         """Foydalanuvchi chiqqanda"""
+        # Agar connect() da rad etilgan bo'lsa, room_group_name yo'q bo'lishi mumkin
+        if not hasattr(self, 'room_group_name'):
+            return
+
         # 🔴 Xonadagi barchaga "oflayn bo'ldi" deb xabar berish
         await self.channel_layer.group_send(
             self.room_group_name,

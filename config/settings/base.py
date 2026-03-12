@@ -168,9 +168,10 @@ DJOSER = {
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'SkillSwap AI API',
-    'DESCRIPTION': 'Vaqtni Bilimga, Bilimni Kapitalga aylantiruvchi tizim',
+    'DESCRIPTION': 'Barter ta\'lim va Freelance xizmatlari loyihasi',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
     # ❗️ MANA SHU QATOR MO'JIZA YARATADI:
     # URL dagi /api/v1/ dan keyingi so'zni (masalan: auth, barter) avtomatik Papka (Tag) qiladi!
     'SCHEMA_PATH_PREFIX': r'/api/v1/',
@@ -184,8 +185,19 @@ SPECTACULAR_SETTINGS = {
     
     # 🔥 YANGI: Enum nomlarini to'g'rilash (Warninglarni yo'qotish uchun)
     'ENUM_NAME_OVERRIDES': {
-        'DisputeResolutionEnum': 'apps.dispute.models.Dispute.RESOLUTION_CHOICES',
+        'JobStatusEnum': 'apps.freelance.models.Job.STATUS_CHOICES',
+        'ContractStatusEnum': 'apps.freelance.models.Contract.STATUS_CHOICES',
+        'MilestoneStatusEnum': 'apps.freelance.models.Milestone.STATUS_CHOICES',
+        'WorkSubmissionStatusEnum': 'apps.freelance.models.WorkSubmission.STATUS_CHOICES',
+        'ProposalStatusEnum': 'apps.freelance.models.Proposal.STATUS_CHOICES',
+        'BarterSessionStatusEnum': 'apps.barter.models.BarterSession.STATUS_CHOICES',
+        'MentorshipRequestStatusEnum': 'apps.barter.models.MentorshipRequest.STATUS_CHOICES',
+        'KYCStatusEnum': 'apps.users.models.KYC.STATUS_CHOICES',
         'DisputeStatusEnum': 'apps.dispute.models.Dispute.STATUS_CHOICES',
+        'DisputeResolutionEnum': 'apps.dispute.models.Dispute.RESOLUTION_CHOICES',
+        'PaymentTransactionStatusEnum': 'apps.payments.models.PaymentTransaction.STATUS_CHOICES',
+        'PayoutRequestStatusEnum': 'apps.payments.models.PayoutRequest.STATUS_CHOICES',
+        'VideoCallStatusEnum': 'apps.chat.call_models.VideoCall.STATUS_CHOICES',
     }
 }
 

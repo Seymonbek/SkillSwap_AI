@@ -1,5 +1,6 @@
 from django.contrib import admin
 from .models import ChatRoom, Message
+from .call_models import VideoCall
 
 
 @admin.register(ChatRoom)
@@ -24,3 +25,16 @@ class MessageAdmin(admin.ModelAdmin):
             return f"[{obj.get_message_type_display()}] {obj.content[:20]}"
         return obj.content[:30] + '...' if len(obj.content) > 30 else obj.content
     short_content.short_description = "Xabar matni"
+
+
+@admin.register(VideoCall)
+class VideoCallAdmin(admin.ModelAdmin):
+    list_display = ('caller', 'callee', 'call_type', 'status', 'duration_display', 'created_at')
+    list_filter = ('call_type', 'status', 'created_at')
+    search_fields = ('caller__email', 'callee__email')
+    readonly_fields = (
+        'caller', 'callee', 'room', 'call_type', 'status',
+        'started_at', 'ended_at', 'duration_display',
+        'caller_video_enabled', 'caller_audio_enabled',
+        'callee_video_enabled', 'callee_audio_enabled',
+    )

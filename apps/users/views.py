@@ -197,10 +197,6 @@ class PortfolioProjectViewSet(viewsets.ModelViewSet):
         serializer.save(user=self.request.user, is_verified=True, ai_score=90, ai_feedback="Ajoyib loyiha! Kod sifati yuqori.")
 
 
-@extend_schema_view(
-    list=extend_schema(tags=['10. KYC: Shaxs Tasdiqlash']),
-    retrieve=extend_schema(tags=['10. KYC: Shaxs Tasdiqlash']),
-)
 class KYCViewSet(viewsets.GenericViewSet):
     """
     KYC (Know Your Customer) — Shaxsni tasdiqlash.
