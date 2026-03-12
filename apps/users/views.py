@@ -1,6 +1,6 @@
 from django.contrib.auth import get_user_model
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import viewsets, permissions, status
+from rest_framework import viewsets, permissions, status, parsers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -13,9 +13,14 @@ from rest_framework.exceptions import ValidationError
 from django.http import HttpResponse
 
 from .filters import UserFilter
-from .models import Review, SkillTest, PortfolioProject
-from .serializers import ReviewSerializer, UserSerializer, TwoFactorSetupSerializer, TwoFactorVerifySerializer, SkillTestSerializer, PortfolioProjectSerializer
-from .services import TwoFactorService, UserDataService # 🔥 YANGI
+from .models import Review, SkillTest, PortfolioProject, KYC
+from .serializers import (
+    ReviewSerializer, UserSerializer, TwoFactorSetupSerializer,
+    TwoFactorVerifySerializer, SkillTestSerializer, PortfolioProjectSerializer,
+    KYCSerializer, KYCSubmitSerializer
+)
+from .services import TwoFactorService, UserDataService
+from .kyc_service import KYCVerificationService
 from apps.common.throttling import SensitiveScopeThrottle
 from apps.moderation.services import FraudDetectionService
 
@@ -190,3 +195,80 @@ class PortfolioProjectViewSet(viewsets.ModelViewSet):
         # AI tekshiruvi (Mock)
         # Kelajakda bu yerda AIResumeService.analyze_project(url) chaqiriladi
         serializer.save(user=self.request.user, is_verified=True, ai_score=90, ai_feedback="Ajoyib loyiha! Kod sifati yuqori.")
+
+
+@extend_schema_view(
+    list=extend_schema(tags=['10. KYC: Shaxs Tasdiqlash']),
+    retrieve=extend_schema(tags=['10. KYC: Shaxs Tasdiqlash']),
+)
+class KYCViewSet(viewsets.GenericViewSet):
+    """
+    KYC (Know Your Customer) — Shaxsni tasdiqlash.
+    Foydalanuvchi hujjat va selfie yuklaydi, AI avtomatik tekshiradi.
+    """
+    serializer_class = KYCSerializer
+    permission_classes = [IsAuthenticated]
+    parser_classes = [parsers.MultiPartParser, parsers.FormParser]
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return KYC.objects.none()
+        return KYC.objects.filter(user=self.request.user)
+
+    @extend_schema(
+        summary="KYC holatini tekshirish",
+        responses={200: KYCSerializer},
+        tags=['10. KYC: Shaxs Tasdiqlash']
+    )
+    @action(detail=False, methods=['get'], url_path='status')
+    def kyc_status(self, request):
+        """Foydalanuvchining KYC holati (PENDING, APPROVED, REJECTED)"""
+        try:
+            kyc = KYC.objects.get(user=request.user)
+            return Response(KYCSerializer(kyc).data)
+        except KYC.DoesNotExist:
+            return Response(
+                {"status": "NOT_SUBMITTED", "message": "Hali hujjat yuklanmagan."},
+                status=status.HTTP_200_OK
+            )
+
+    @extend_schema(
+        summary="KYC hujjat va selfie yuklash (AI avtomatik tekshiradi)",
+        request=KYCSubmitSerializer,
+        responses={201: KYCSerializer},
+        tags=['10. KYC: Shaxs Tasdiqlash']
+    )
+    @action(detail=False, methods=['post'], url_path='submit')
+    def submit_kyc(self, request):
+        """
+        Hujjat rasmi + Selfie yuklash.
+        AI avtomatik tekshirib, APPROVED yoki REJECTED qaytaradi.
+        """
+        # Allaqachon tasdiqlangan bo'lsa, qayta yuklash mumkin emas
+        if request.user.is_kyc_verified:
+            return Response(
+                {"error": "Sizning shaxsingiz allaqachon tasdiqlangan."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        serializer = KYCSubmitSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Eski KYC bormi? (Qayta yuklash holati uchun)
+        kyc, created = KYC.objects.update_or_create(
+            user=request.user,
+            defaults={
+                'document_photo': serializer.validated_data['document_photo'],
+                'selfie_photo': serializer.validated_data['selfie_photo'],
+                'status': 'PENDING',
+                'rejection_reason': None
+            }
+        )
+
+        # AI tekshiruv
+        kyc = KYCVerificationService.process_kyc(kyc)
+
+        return Response(
+            KYCSerializer(kyc).data,
+            status=status.HTTP_201_CREATED
+        )

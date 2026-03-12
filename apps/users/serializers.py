@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from djoser.serializers import UserSerializer as BaseUserCreateSerializer, UserCreateSerializer
-from .models import User, Review, SkillTest, PortfolioProject
+from .models import User, Review, SkillTest, PortfolioProject, KYC
 from rest_framework.exceptions import ValidationError
 
 class UserCreateSerializer(BaseUserCreateSerializer):
@@ -80,3 +80,17 @@ class TwoFactorVerifySerializer(serializers.Serializer):
     2FA kodini tasdiqlash.
     """
     code = serializers.CharField(max_length=6, min_length=6)
+
+
+class KYCSerializer(serializers.ModelSerializer):
+    """KYC holati va ma'lumotlarini ko'rsatish"""
+    class Meta:
+        model = KYC
+        fields = ['id', 'document_photo', 'selfie_photo', 'status', 'rejection_reason', 'created_at']
+        read_only_fields = ['status', 'rejection_reason', 'created_at']
+
+
+class KYCSubmitSerializer(serializers.Serializer):
+    """KYC hujjat va selfie yuklash uchun"""
+    document_photo = serializers.ImageField(help_text="Pasport, ID karta yoki haydovchilik guvohnomasi rasmi")
+    selfie_photo = serializers.ImageField(help_text="Hujjat bilan birga tushgan selfie rasm")
