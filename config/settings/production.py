@@ -13,17 +13,16 @@ SECRET_KEY = os.environ['SECRET_KEY']  # Production da MAJBURIY
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '').split(',')
 
 # HTTPS majburlash
-SECURE_SSL_REDIRECT = True
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
-SECURE_HSTS_SECONDS = 31536000  # 1 yil
-SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-SECURE_HSTS_PRELOAD = True
+SECURE_SSL_REDIRECT = False
+SECURE_PROXY_SSL_HEADER = None #('HTTP_X_FORWARDED_PROTO', 'https')
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+SECURE_HSTS_SECONDS = 0 #31536000  # 1 yil
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False #True
+SECURE_HSTS_PRELOAD = False #True
 
-# CORS (Faqat ruxsat berilgan domenlar)
-CORS_ALLOW_ALL_ORIGINS = False
-CORS_ALLOWED_ORIGINS = os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',')
+# CORS (Hozircha ochiq, domen ulanganda cheklaymiz)
+CORS_ALLOW_ALL_ORIGINS = True
 
 # ===== MA'LUMOTLAR BAZASI =====
 DATABASES = {
@@ -38,6 +37,17 @@ DATABASES = {
         'OPTIONS': {
             'connect_timeout': 10,
         },
+    }
+}
+
+# ===== KESH (REDIS) =====
+CACHES = {
+    "default": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": os.environ.get('REDIS_CACHE_URL', 'redis://redis:6379/1'),
+        "OPTIONS": {
+            "CLIENT_CLASS": "django_redis.client.DefaultClient",
+        }
     }
 }
 
@@ -86,6 +96,11 @@ LOGGING = {
         'django': {
             'handlers': ['console'],
             'level': 'WARNING',
+            'propagate': False,
+        },
+        'apps': {
+            'handlers': ['console'],
+            'level': 'INFO',
             'propagate': False,
         },
     },

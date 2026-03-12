@@ -1,4 +1,5 @@
 .venv
+venv/
 .git
 .github
 .idea
@@ -9,3 +10,5 @@ db.sqlite3
 .env
 *.md
 .dockerignore
+media/
+logs/

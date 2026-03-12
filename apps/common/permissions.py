@@ -1,4 +1,5 @@
-from datetime import timezone
+from datetime import timedelta
+from django.utils import timezone
 
 from rest_framework import permissions
 
@@ -47,11 +48,11 @@ class UserActivityPermission(permissions.BasePermission):
             if not user.last_activity or user.last_activity.date() < now.date():
 
                 # Kecha kirgan bo'lsa -> Streak +1
-                if user.last_activity and user.last_activity.date() == (now - timezone.timedelta(days=1)).date():
+                if user.last_activity and user.last_activity.date() == (now - timedelta(days=1)).date():
                     user.streak_days += 1
 
                 # Kecha kirmagan bo'lsa -> Streak 1
-                elif not user.last_activity or user.last_activity.date() < (now - timezone.timedelta(days=1)).date():
+                elif not user.last_activity or user.last_activity.date() < (now - timedelta(days=1)).date():
                     user.streak_days = 1
 
                 user.last_activity = now
