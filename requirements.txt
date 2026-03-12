@@ -19,6 +19,10 @@ protobuf
 pyotp
 qrcode
 django-redis
+celery
+redis
+boto3
+django-storages
 numpy
 sentry-sdk[django]
 python-magic
