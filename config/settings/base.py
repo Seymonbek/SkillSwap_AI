@@ -162,9 +162,22 @@ DJOSER = {
     'LOGIN_FIELD': 'email',
     # Registratsiyada parolni takroran kiritishni talab qilish
     'USER_CREATE_PASSWORD_RETYPE': True,
-    # Parolni tiklash uchun email yuborish (hozircha False, keyin yoqamiz)
+    # Parolni tiklash oyansina link yuborish
+    'PASSWORD_RESET_CONFIRM_URL': 'password/reset/confirm/{uid}/{token}',
+    # Parolni tiklash uchun email yuborishni yoqamiz
     'SEND_ACTIVATION_EMAIL': False,
+    'SEND_CONFIRMATION_EMAIL': False,
+    'PASSWORD_CHANGED_EMAIL_CONFIRMATION': True,
 }
+
+# 📧 EMAIL SOZLAMALARI (Gmail SMTP)
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', 587))
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True') == 'True'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'SkillSwap AI API',
