@@ -20,7 +20,12 @@ class PlatformSettingsViewSet(viewsets.ReadOnlyModelViewSet):
         return PlatformSettings.load()
 
     def list(self, request, *args, **kwargs):
-        # Doim bitta obyekt qaytaradi
-        settings = self.get_object()
-        serializer = self.get_serializer(settings)
-        return Response(serializer.data)
+        try:
+            import traceback
+            # Doim bitta obyekt qaytaradi
+            settings_obj = self.get_object()
+            serializer = self.get_serializer(settings_obj)
+            return Response(serializer.data)
+        except Exception as e:
+            import traceback
+            return Response({"error": str(e), "traceback": traceback.format_exc()}, status=500)
