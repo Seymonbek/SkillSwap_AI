@@ -26,4 +26,4 @@ django-storages
 numpy
 sentry-sdk[django]
 python-magic
-gunicorn
+gunicornwhitenoise==6.6.0
