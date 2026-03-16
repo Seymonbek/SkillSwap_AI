@@ -20,9 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Loyiha kodini ko'chiramiz
 COPY . .
 
-# Static fayllarni yig'amiz
-RUN python manage.py collectstatic --noinput --settings=config.settings.production 2>/dev/null || true
-
+# Static fayllarni yig'amiz (Xato bersa bildirish uchun || true olib tashlandi va SECRET_KEY qo'shildi)
+RUN SECRET_KEY=dummy_for_build python manage.py collectstatic --noinput --settings=config.settings.production
 # Port (Daphne ASGI server)
 EXPOSE 8000
 
