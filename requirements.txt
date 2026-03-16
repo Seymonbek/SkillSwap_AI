@@ -28,4 +28,4 @@ sentry-sdk[django]
 python-magic
 gunicorn
 whitenoise==6.6.0
-django-unfold
+django-unfold==0.40.0
