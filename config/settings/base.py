@@ -237,6 +237,210 @@ MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
+# ===== DJANGO UNFOLD ADMIN PANEL SOZLAMALARI =====
+UNFOLD = {
+    "SITE_TITLE": "SkillSwap AI",
+    "SITE_HEADER": "SkillSwap AI Admin",
+    "SITE_URL": "/",
+    # "SITE_ICON": lambda request: "/static/icon.svg",  # Logo fayl qo'shsangiz yoqing
+    "SITE_SYMBOL": "swap_horiz",  # Material Symbols icon
+    "SHOW_HISTORY": True,
+    "SHOW_VIEW_ON_SITE": True,
+
+    "THEME": "dark",  # Default dark mode
+
+    "COLORS": {
+        "primary": {
+            "50": "236 253 245",
+            "100": "209 250 229",
+            "200": "167 243 208",
+            "300": "110 231 183",
+            "400": "52 211 153",
+            "500": "16 185 129",
+            "600": "5 150 105",
+            "700": "4 120 87",
+            "800": "6 95 70",
+            "900": "4 78 56",
+            "950": "2 44 34",
+        },
+    },
+
+    "SIDEBAR": {
+        "show_search": True,
+        "show_all_applications": False,
+        "navigation": [
+            {
+                "title": "Boshqaruv paneli",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Bosh sahifa",
+                        "icon": "dashboard",
+                        "link": "/admin/",
+                    },
+                ],
+            },
+            {
+                "title": "Foydalanuvchilar",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Foydalanuvchilar",
+                        "icon": "people",
+                        "link": "/admin/users/user/",
+                    },
+                    {
+                        "title": "Hamyonlar",
+                        "icon": "account_balance_wallet",
+                        "link": "/admin/users/wallet/",
+                    },
+                    {
+                        "title": "KYC Tasdiqlash",
+                        "icon": "verified_user",
+                        "link": "/admin/users/kyc/",
+                    },
+                    {
+                        "title": "Izohlar va Baholar",
+                        "icon": "star_rate",
+                        "link": "/admin/users/review/",
+                    },
+                ],
+            },
+            {
+                "title": "Barter va Mentorlik",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Barter Sessiyalar",
+                        "icon": "sync_alt",
+                        "link": "/admin/barter/bartersession/",
+                    },
+                    {
+                        "title": "Mentorlik So'rovlari",
+                        "icon": "school",
+                        "link": "/admin/barter/mentorshiprequest/",
+                    },
+                ],
+            },
+            {
+                "title": "Freelance",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Ishlar (Jobs)",
+                        "icon": "work",
+                        "link": "/admin/freelance/job/",
+                    },
+                    {
+                        "title": "Takliflar",
+                        "icon": "description",
+                        "link": "/admin/freelance/proposal/",
+                    },
+                    {
+                        "title": "Shartnomalar",
+                        "icon": "handshake",
+                        "link": "/admin/freelance/contract/",
+                    },
+                    {
+                        "title": "Bosqichlar",
+                        "icon": "flag",
+                        "link": "/admin/freelance/milestone/",
+                    },
+                    {
+                        "title": "Topshiriqlar",
+                        "icon": "upload_file",
+                        "link": "/admin/freelance/worksubmission/",
+                    },
+                ],
+            },
+            {
+                "title": "Xabarlar va Qo'ng'iroqlar",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Chat Xonalari",
+                        "icon": "chat",
+                        "link": "/admin/chat/chatroom/",
+                    },
+                    {
+                        "title": "Xabarlar",
+                        "icon": "message",
+                        "link": "/admin/chat/message/",
+                    },
+                    {
+                        "title": "Video Qo'ng'iroqlar",
+                        "icon": "videocam",
+                        "link": "/admin/chat/videocall/",
+                    },
+                ],
+            },
+            {
+                "title": "Moliya",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Tranzaksiyalar",
+                        "icon": "payments",
+                        "link": "/admin/payments/paymenttransaction/",
+                    },
+                    {
+                        "title": "Pul Yechish",
+                        "icon": "currency_exchange",
+                        "link": "/admin/payments/payoutrequest/",
+                    },
+                    {
+                        "title": "Obuna Rejalari",
+                        "icon": "loyalty",
+                        "link": "/admin/subscriptions/subscriptionplan/",
+                    },
+                    {
+                        "title": "Foydalanuvchi Obunalari",
+                        "icon": "card_membership",
+                        "link": "/admin/subscriptions/usersubscription/",
+                    },
+                ],
+            },
+            {
+                "title": "Tizim",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Bildirishnomalar",
+                        "icon": "notifications",
+                        "link": "/admin/notifications/notification/",
+                    },
+                    {
+                        "title": "Nizolar",
+                        "icon": "gavel",
+                        "link": "/admin/dispute/dispute/",
+                    },
+                    {
+                        "title": "Audit Jurnali",
+                        "icon": "history",
+                        "link": "/admin/common/auditlog/",
+                    },
+                    {
+                        "title": "Platforma Sozlamalari",
+                        "icon": "settings",
+                        "link": "/admin/common/platformsettings/",
+                    },
+                ],
+            },
+            {
+                "title": "Autentifikatsiya",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Guruhlar",
+                        "icon": "group",
+                        "link": "/admin/auth/group/",
+                    },
+                ],
+            },
+        ],
+    },
+}
+
 
 # ☁️ CLOUD STORAGE (AWS S3) SOZLAMALARI
 USE_S3 = os.getenv('USE_S3') == 'True'
