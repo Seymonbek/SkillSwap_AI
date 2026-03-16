@@ -1,8 +1,9 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 from .models import PaymentTransaction, PayoutRequest
 
 @admin.register(PaymentTransaction)
-class PaymentTransactionAdmin(admin.ModelAdmin):
+class PaymentTransactionAdmin(ModelAdmin):
     list_display = ('user', 'transaction_type', 'amount', 'status', 'created_at')
     list_filter = ('transaction_type', 'status', 'created_at')
     search_fields = ('user__email', 'provider_transaction_id')
@@ -12,7 +13,7 @@ class PaymentTransactionAdmin(admin.ModelAdmin):
         return False # Tranzaksiyalar faqat kod orqali yaratiladi
 
 @admin.register(PayoutRequest)
-class PayoutRequestAdmin(admin.ModelAdmin):
+class PayoutRequestAdmin(ModelAdmin):
     list_display = ('user', 'amount', 'method', 'status', 'created_at')
     list_filter = ('status', 'method', 'created_at')
     search_fields = ('user__email', 'details')

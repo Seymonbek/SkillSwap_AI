@@ -1,7 +1,8 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin, TabularInline
 from .models import Dispute, DisputeEvidence
 
-class DisputeEvidenceInline(admin.TabularInline):
+class DisputeEvidenceInline(TabularInline):
     model = DisputeEvidence
     extra = 0
     readonly_fields = ('uploader', 'file', 'description', 'created_at')
@@ -11,7 +12,7 @@ class DisputeEvidenceInline(admin.TabularInline):
         return False
 
 @admin.register(Dispute)
-class DisputeAdmin(admin.ModelAdmin):
+class DisputeAdmin(ModelAdmin):
     list_display = ('title_or_target', 'contract', 'initiator', 'status', 'resolution', 'created_at')
     list_filter = ('status', 'resolution', 'created_at')
     search_fields = ('initiator__email', 'contract__id')

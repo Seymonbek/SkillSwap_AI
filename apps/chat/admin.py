@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 from .models import ChatRoom, Message
 from .call_models import VideoCall
 
 
 @admin.register(ChatRoom)
-class ChatRoomAdmin(admin.ModelAdmin):
+class ChatRoomAdmin(ModelAdmin):
     list_display = ('id', 'name', 'participant_count', 'created_at')
     search_fields = ('name',)
 
@@ -14,7 +15,7 @@ class ChatRoomAdmin(admin.ModelAdmin):
 
 
 @admin.register(Message)
-class MessageAdmin(admin.ModelAdmin):
+class MessageAdmin(ModelAdmin):
     list_display = ('room', 'sender', 'message_type', 'short_content', 'is_read', 'read_at', 'created_at')
     list_filter = ('is_read', 'message_type', 'created_at')
     search_fields = ('sender__email', 'content')
@@ -28,7 +29,7 @@ class MessageAdmin(admin.ModelAdmin):
 
 
 @admin.register(VideoCall)
-class VideoCallAdmin(admin.ModelAdmin):
+class VideoCallAdmin(ModelAdmin):
     list_display = ('caller', 'callee', 'call_type', 'status', 'duration_display', 'created_at')
     list_filter = ('call_type', 'status', 'created_at')
     search_fields = ('caller__email', 'callee__email')

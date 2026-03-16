@@ -1,8 +1,9 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 from .models import PlatformSettings, AuditLog
 
 @admin.register(PlatformSettings)
-class PlatformSettingsAdmin(admin.ModelAdmin):
+class PlatformSettingsAdmin(ModelAdmin):
     fieldsets = (
         ("Asosiy Komissiyalar", {
             "fields": ("freelance_commission_default", "freelance_commission_pro", "barter_commission", "premium_job_cost")
@@ -26,7 +27,7 @@ class PlatformSettingsAdmin(admin.ModelAdmin):
         return False
 
 @admin.register(AuditLog)
-class AuditLogAdmin(admin.ModelAdmin):
+class AuditLogAdmin(ModelAdmin):
     list_display = ('actor', 'action', 'target_model', 'ip_address', 'timestamp')
     list_filter = ('action', 'timestamp')
     search_fields = ('actor__email', 'ip_address', 'target_model')

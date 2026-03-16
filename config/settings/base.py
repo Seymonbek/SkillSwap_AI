@@ -26,6 +26,10 @@ if SENTRY_DSN:
 # APPS - Enterprise structure
 INSTALLED_APPS = [
     'daphne',
+    'unfold',  # Django Unfold Admin
+    'unfold.contrib.filters',
+    'unfold.contrib.forms',
+    'unfold.contrib.inlines',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
