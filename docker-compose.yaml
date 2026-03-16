@@ -55,7 +55,6 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - static_files:/app/staticfiles
       - media_files:/app/media
 
   # ===== CELERY WORKER (Asinxron vazifalar) =====
@@ -106,5 +105,4 @@ services:
 
 volumes:
   postgres_data:
-  static_files:
   media_files:
