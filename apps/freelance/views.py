@@ -1,26 +1,19 @@
-from django.db import models as db_models
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.generics import GenericAPIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework.views import APIView
-from django.utils.decorators import method_decorator
-from django.views.decorators.cache import cache_page
-from django.utils import timezone
-from datetime import timedelta
+from django.db import models as db_models
 
 from .models import Job, Proposal, Contract, Milestone, WorkSubmission
 from .serializers import (
     JobSerializer, ProposalSerializer, ContractSerializer, MilestoneSerializer,
     AIJobPromptSerializer, ResumeAnalyzerSerializer,
-    WorkSubmissionSerializer, RevisionRequestSerializer
+    WorkSubmissionSerializer, RevisionRequestSerializer,
 )
-    
-# TO'G'RILANDI: EscrowService endi payments app ichida
 from apps.payments.services import EscrowService
-from .services import AIScopeGeneratorService, JobCreationService, AIResumeService
+from .services import JobCreationService, AIResumeService
 from .delivery import DeliveryService
 
 # ISH E'LONLARI (JOBS)
@@ -50,14 +43,7 @@ class JobViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        qs = Job.objects.select_related('client').all().order_by('-created_at')
-        # 🔥 EARLY ACCESS: PRO bo'lmagan userlar faqat 1 soatdan eski ishlarni ko'radi
-        if self.request.user.is_authenticated:
-            is_pro = self.request.user.subscriptions.filter(is_active=True).exists()
-            if not is_pro:
-                one_hour_ago = timezone.now() - timedelta(hours=1)
-                qs = qs.filter(created_at__lte=one_hour_ago)
-        return qs
+        return Job.objects.select_related('client').all().order_by('-created_at')
 
 
 # Takliflar
@@ -104,14 +90,14 @@ class ProposalViewSet(viewsets.ModelViewSet):
 )
 
 class ContractViewSet(viewsets.ReadOnlyModelViewSet):
-    # 🔥 OPTIMIZATSIYA
-    queryset = Contract.objects.select_related('client', 'freelancer', 'job').all()
     serializer_class = ContractSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        # Faqat o'zim ishtirok etgan shartnomalar
-        return self.queryset.filter(client=self.request.user) | self.queryset.filter(freelancer=self.request.user)
+        # 🔥 OPTIMIZATSIYA: select_related
+        return Contract.objects.select_related('client', 'freelancer', 'job').filter(
+            db_models.Q(client=self.request.user) | db_models.Q(freelancer=self.request.user)
+        )
 
 
 # Bosqichlar va escrow
@@ -121,13 +107,13 @@ class ContractViewSet(viewsets.ReadOnlyModelViewSet):
     retrieve=extend_schema(tags=['4. FREELANCE: Moliya va Escrow']),
 )
 class MilestoneViewSet(viewsets.ModelViewSet):
-    # 🔥 OPTIMIZATSIYA
-    queryset = Milestone.objects.select_related('contract').all()
     serializer_class = MilestoneSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        return Milestone.objects.filter(contract__client=self.request.user) | Milestone.objects.filter(contract__freelancer=self.request.user)
+        return Milestone.objects.select_related('contract').filter(
+            db_models.Q(contract__client=self.request.user) | db_models.Q(contract__freelancer=self.request.user)
+        )
 
     # Pulni muzlatish
     @extend_schema(summary="Bosqichni moliyalashtirish (Pulni muzlatish)", tags=['4. FREELANCE: Moliya va Escrow'])

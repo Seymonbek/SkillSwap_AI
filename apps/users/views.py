@@ -78,9 +78,11 @@ class ReviewViewSet(viewsets.ModelViewSet):
     """
     Sharh qoldirish va o'qish.
     """
-    queryset = Review.objects.all()
     serializer_class = ReviewSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+
+    def get_queryset(self):
+        return Review.objects.all()
 
     def perform_create(self, serializer):
         reviewer = self.request.user

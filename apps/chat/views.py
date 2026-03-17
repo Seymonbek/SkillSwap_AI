@@ -16,13 +16,17 @@ from .serializers import ChatRoomSerializer, MessageSerializer, FileUploadSerial
     destroy=extend_schema(tags=['5. MULOQOT: Xonalar (Chat Rooms)']),
 )
 class ChatRoomViewSet(viewsets.ModelViewSet):
-    queryset = ChatRoom.objects.all()
     serializer_class = ChatRoomSerializer
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
         # Faqat o'zim a'zo bo'lgan xonalar
         return ChatRoom.objects.filter(participants=self.request.user)
+
+    def perform_create(self, serializer):
+        """Xona yaratilganda yaratuvchini avtomatik participants ga qo'shish"""
+        chat_room = serializer.save()
+        chat_room.participants.add(self.request.user)
 
     @extend_schema(
         summary="Chat xonasiga fayl yuborish",

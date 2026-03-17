@@ -1,3 +1,4 @@
+from django.db import transaction, models
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -15,9 +16,13 @@ from apps.chat.models import ChatRoom
     create=extend_schema(tags=['3. BARTER: Darslar (Sessions)']),
 )
 class BarterSessionViewSet(viewsets.ModelViewSet):
-    queryset = BarterSession.objects.all()
     serializer_class = BarterSessionSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return BarterSession.objects.filter(
+            models.Q(student=self.request.user) | models.Q(mentor=self.request.user)
+        )
 
     def perform_create(self, serializer):
         serializer.save(student=self.request.user)
@@ -53,10 +58,15 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
     """
     Uzoq muddatli mentorlik kelishuvi.
     """
-    queryset = MentorshipRequest.objects.all()
     serializer_class = MentorshipRequestSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    def get_queryset(self):
+        return MentorshipRequest.objects.filter(
+            models.Q(student=self.request.user) | models.Q(mentor=self.request.user)
+        )
+
+    @transaction.atomic
     def perform_create(self, serializer):
         # 1. Taklif yaratamiz
         mentorship = serializer.save(student=self.request.user, status='NEGOTIATING')
