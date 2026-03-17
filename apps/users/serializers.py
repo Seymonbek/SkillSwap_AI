@@ -41,14 +41,14 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'email', 'first_name', 'last_name', 'avatar', 'bio',
             'barter_rating', 'freelance_rating',
             'streak_days', 'last_activity',
-            'is_kyc_verified', 'is_two_factor_enabled',
-            'skill_tests', 'portfolio_projects' # 🔥 YANGI: Profil ichida ko'rinadi
+            'is_kyc_verified', 'is_two_factor_enabled', 'is_staff',
+            'skill_tests', 'portfolio_projects'
         )
         # Faqat o'qish uchun mo'ljallangan maydonlar (User o'zi o'zgartira olmasin!)
         read_only_fields = (
             'email', 'barter_rating', 'freelance_rating',
             'streak_days', 'last_activity',
-            'is_kyc_verified', 'is_two_factor_enabled'
+            'is_kyc_verified', 'is_two_factor_enabled', 'is_staff'
         )
 
 
