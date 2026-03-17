@@ -63,7 +63,9 @@ class ProposalViewSet(viewsets.ModelViewSet):
             return Proposal.objects.none()
 
         # 🔥 OPTIMIZATSIYA: select_related
-        return Proposal.objects.select_related('freelancer', 'job').filter(freelancer=self.request.user)
+        return Proposal.objects.select_related('freelancer', 'job').filter(
+            db_models.Q(freelancer=self.request.user) | db_models.Q(job__client=self.request.user)
+        )
 
     def perform_create(self, serializer):
         serializer.save(freelancer=self.request.user)
