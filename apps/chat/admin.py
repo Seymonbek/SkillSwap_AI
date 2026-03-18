@@ -6,8 +6,10 @@ from .call_models import VideoCall
 
 @admin.register(ChatRoom)
 class ChatRoomAdmin(ModelAdmin):
-    list_display = ('id', 'name', 'participant_count', 'created_at')
+    list_display = ('id', 'name', 'is_group', 'participant_count', 'can_add_participants', 'created_at')
+    list_filter = ('is_group', 'can_add_participants', 'created_at')
     search_fields = ('name',)
+    readonly_fields = ('id', 'created_at', 'updated_at')
 
     def participant_count(self, obj):
         return obj.participants.count()

@@ -5,9 +5,28 @@ from .models import User, Wallet, KYC, Review
 # 1. User admini
 @admin.register(User)
 class UserAdmin(ModelAdmin):
-    list_display = ('email', 'first_name', 'last_name', 'is_kyc_verified', 'streak_days')
-    list_editable = ('is_kyc_verified',) # Admin panelni o'zidan turib tasdiqlash uchun
-    search_fields = ('email', 'first_name', 'last_name')
+    list_display = ('email', 'first_name', 'last_name', 'location', 'is_kyc_verified', 'streak_days')
+    list_editable = ('is_kyc_verified',)
+    search_fields = ('email', 'first_name', 'last_name', 'location')
+    # 🔥 YANGI: skills, location, availability maydonlarini ko'rsatish
+    fieldsets = (
+        ('Asosiy ma\'lumotlar', {
+            'fields': ('email', 'first_name', 'last_name', 'avatar', 'bio')
+        }),
+        ('Qidiruv filtrlari', {
+            'fields': ('skills', 'location', 'availability'),
+            'classes': ('collapse',),
+        }),
+        ('Reputatsiya', {
+            'fields': ('barter_rating', 'freelance_rating', 'trust_score'),
+        }),
+        ('Xavfsizlik', {
+            'fields': ('is_kyc_verified', 'is_two_factor_enabled'),
+        }),
+        ('Status', {
+            'fields': ('is_active', 'is_staff', 'streak_days', 'last_activity'),
+        }),
+    )
 
 # 2. Wallet (Hamyon) admini
 @admin.register(Wallet)
