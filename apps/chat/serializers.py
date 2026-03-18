@@ -21,10 +21,16 @@ class ChatRoomSerializer(serializers.ModelSerializer):
     last_message = serializers.SerializerMethodField()
     participants = UserSerializer(many=True, read_only=True)
     unread_count = serializers.SerializerMethodField()
+    
+    # 🔥 YANGI: Avatar URL
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ChatRoom
-        fields = ['id', 'name', 'participants', 'last_message', 'unread_count']
+        fields = [
+            'id', 'name', 'participants', 'last_message', 'unread_count',
+            'is_group', 'avatar', 'avatar_url', 'can_add_participants', 'created_at'
+        ]
 
     @extend_schema_field(MessageSerializer)
     def get_last_message(self, obj):
@@ -39,6 +45,13 @@ class ChatRoomSerializer(serializers.ModelSerializer):
         if request and request.user.is_authenticated:
             return obj.unread_count_for(request.user)
         return 0
+        
+    def get_avatar_url(self, obj):
+        if obj.avatar:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.avatar.url)
+        return None
 
 
 class FileUploadSerializer(serializers.Serializer):

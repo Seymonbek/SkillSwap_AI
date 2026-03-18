@@ -1,6 +1,6 @@
 from rest_framework import generics, filters
 from django_filters.rest_framework import DjangoFilterBackend
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
 from django.db.models import Q
 
 from apps.users.models import User
@@ -9,17 +9,32 @@ from apps.users.serializers import UserSerializer
 from apps.freelance.serializers import JobSerializer
 from .services import VectorService
 
+
 @extend_schema_view(
-    list=extend_schema(tags=['6. QIDIRUV: Mentorlar va Frilanserlar']),
+    list=extend_schema(
+        tags=['6. QIDIRUV: Mentorlar va Frilanserlar'],
+        parameters=[
+            OpenApiParameter(name='search', description='Ism, Familiya, Email, Bio bo\'yicha qidiruv'),
+            OpenApiParameter(name='skills', description='Ko\'nikmalar bo\'yicha qidiruv (vergul bilan ajratilgan)'),
+            OpenApiParameter(name='location', description='Joylashuv'),
+            OpenApiParameter(name='availability', description='Mavjudlik jadvali'),
+            OpenApiParameter(name='barter_rating__gte', description='Barter reytingi (dan)'),
+            OpenApiParameter(name='freelance_rating__gte', description='Frilans reytingi (dan)'),
+            OpenApiParameter(name='is_kyc_verified', description='KYC tasdiqlanganmi'),
+        ]
+    ),
 )
 class UserSearchAPIView(generics.ListAPIView):
     """
     Foydalanuvchilarni qidirish (Mentor yoki Frilanser).
+    
     Filtrlar:
     - search: Ism, Familiya, Email, Bio (AI Vektor qidiruv bilan!)
+    - skills: Ko'nikmalar bo'yicha qidiruv (masalan: "Python, Django, React")
+    - location: Hudud
+    - availability: Mavjudlik jadvali
     - barter_rating: Barter reytingi (masalan: 4.5 dan yuqori)
     - freelance_rating: Frilans reytingi
-    - location: Hudud (hozircha bio ichidan qidiradi)
     """
     serializer_class = UserSerializer
     filter_backends = [filters.SearchFilter, DjangoFilterBackend, filters.OrderingFilter]
@@ -39,6 +54,30 @@ class UserSearchAPIView(generics.ListAPIView):
     def get_queryset(self):
         queryset = User.objects.filter(is_active=True)
         search_query = self.request.query_params.get('search', None)
+        skills = self.request.query_params.get('skills', None)
+        location = self.request.query_params.get('location', None)
+        availability = self.request.query_params.get('availability', None)
+
+        # Ko'nikmalar bo'yicha filtrlash
+        if skills:
+            skill_list = [s.strip().lower() for s in skills.split(',')]
+            for skill in skill_list:
+                queryset = queryset.filter(
+                    Q(skills__icontains=skill) | 
+                    Q(bio__icontains=skill) |
+                    Q(portfolio_projects__title__icontains=skill)
+                ).distinct()
+
+        # Joylashuv bo'yicha filtrlash
+        if location:
+            queryset = queryset.filter(
+                Q(location__icontains=location) | 
+                Q(bio__icontains=location)
+            )
+
+        # Mavjudlik bo'yicha filtrlash
+        if availability:
+            queryset = queryset.filter(availability__icontains=availability)
 
         # Agar qidiruv so'rovi bo'lsa va u uzun bo'lsa (AI kerak bo'lsa)
         if search_query and len(search_query) > 3:

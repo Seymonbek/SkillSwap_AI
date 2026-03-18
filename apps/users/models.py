@@ -56,8 +56,13 @@ class User(AbstractUser):
     is_two_factor_enabled = models.BooleanField(default=False, verbose_name="2FA yoqilganmi?")
     two_factor_secret = models.CharField(max_length=32, blank=True, null=True, verbose_name="2FA Maxfiy kalit")
 
-    # 🔥 YANGI: AI Qidiruv uchun Vektor
+    # AI Qidiruv uchun Vektor
     embedding = models.JSONField(null=True, blank=True, verbose_name="AI Vektor")
+    
+    # 🔥 QIDIRUV FILTRLARI UCHUN MAYDONLAR
+    skills = models.JSONField(default=list, blank=True, verbose_name="Ko'nikmalar (skills)", help_text="Masalan: ['Python', 'Django', 'React']")
+    location = models.CharField(max_length=255, blank=True, null=True, verbose_name="Joylashuv", help_text="Masalan: Toshkent, Uzbekistan")
+    availability = models.CharField(max_length=255, blank=True, null=True, verbose_name="Mavjudlik jadvali", help_text="Masalan: Dushanba-Juma, 9:00-18:00")
 
     last_activity = models.DateTimeField(null=True, blank=True)  # Oxirgi marta qachon harakat qildi?
 

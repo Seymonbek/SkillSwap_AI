@@ -585,8 +585,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -607,8 +605,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -641,8 +637,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -674,8 +668,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -694,8 +686,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -730,8 +720,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this mentorship request.
         required: true
       tags:
       - barter
@@ -818,8 +806,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this barter session.
         required: true
       tags:
       - barter
@@ -839,8 +825,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this barter session.
         required: true
       tags:
       - barter
@@ -872,8 +856,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this barter session.
         required: true
       tags:
       - barter
@@ -904,8 +886,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this barter session.
         required: true
       tags:
       - barter
@@ -1222,8 +1202,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this chat room.
         required: true
       tags:
       - '5. MULOQOT: Xonalar (Chat Rooms)'
@@ -1243,8 +1221,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this chat room.
         required: true
       tags:
       - '5. MULOQOT: Xonalar (Chat Rooms)'
@@ -1275,8 +1251,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this chat room.
         required: true
       tags:
       - chat
@@ -1307,8 +1281,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this chat room.
         required: true
       tags:
       - '5. MULOQOT: Xonalar (Chat Rooms)'
@@ -1329,8 +1301,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this chat room.
         required: true
       tags:
       - '5. MULOQOT: Xonalar (Chat Rooms)'
@@ -1579,8 +1549,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this contract.
         required: true
       tags:
       - '4. FREELANCE: Shartnomalar (Contracts)'
@@ -1816,8 +1784,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - '4. FREELANCE: Moliya va Escrow'
@@ -1837,8 +1803,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - freelance
@@ -1870,8 +1834,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - freelance
@@ -1902,8 +1864,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - freelance
@@ -1921,8 +1881,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - '4. FREELANCE: Moliya va Escrow'
@@ -1956,8 +1914,6 @@ paths:
         name: id
         schema:
           type: string
-          format: uuid
-        description: A UUID string identifying this milestone.
         required: true
       tags:
       - '4. FREELANCE: Moliya va Escrow'
@@ -3066,11 +3022,14 @@ paths:
       operationId: search_users_list
       description: |-
         Foydalanuvchilarni qidirish (Mentor yoki Frilanser).
+
         Filtrlar:
         - search: Ism, Familiya, Email, Bio (AI Vektor qidiruv bilan!)
+        - skills: Ko'nikmalar bo'yicha qidiruv (masalan: "Python, Django, React")
+        - location: Hudud
+        - availability: Mavjudlik jadvali
         - barter_rating: Barter reytingi (masalan: 4.5 dan yuqori)
         - freelance_rating: Frilans reytingi
-        - location: Hudud (hozircha bio ichidan qidiradi)
       parameters:
       - in: query
         name: barter_rating__gte
@@ -4466,7 +4425,28 @@ components:
         unread_count:
           type: integer
           readOnly: true
+        is_group:
+          type: boolean
+          title: Guruh chatimi?
+        avatar:
+          type: string
+          format: uri
+          nullable: true
+          title: Xona rasmi
+        avatar_url:
+          type: string
+          readOnly: true
+        can_add_participants:
+          type: boolean
+          title: Ishtirokchilar qo'shish mumkinmi?
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: Yaratilgan vaqt
       required:
+      - avatar_url
+      - created_at
       - id
       - last_message
       - participants
@@ -4478,6 +4458,17 @@ components:
           type: string
           nullable: true
           maxLength: 255
+        is_group:
+          type: boolean
+          title: Guruh chatimi?
+        avatar:
+          type: string
+          format: binary
+          nullable: true
+          title: Xona rasmi
+        can_add_participants:
+          type: boolean
+          title: Ishtirokchilar qo'shish mumkinmi?
     Contract:
       type: object
       properties:
@@ -4948,6 +4939,7 @@ components:
           type: string
           format: uri
           nullable: true
+          title: Fayl (max 50MB)
         is_read:
           type: boolean
           readOnly: true
@@ -4995,6 +4987,7 @@ components:
           type: string
           format: binary
           nullable: true
+          title: Fayl (max 50MB)
       required:
       - room
     Milestone:
@@ -5190,6 +5183,17 @@ components:
           type: string
           nullable: true
           maxLength: 255
+        is_group:
+          type: boolean
+          title: Guruh chatimi?
+        avatar:
+          type: string
+          format: binary
+          nullable: true
+          title: Xona rasmi
+        can_add_participants:
+          type: boolean
+          title: Ishtirokchilar qo'shish mumkinmi?
     PatchedJobRequest:
       type: object
       properties:
@@ -5320,7 +5324,7 @@ components:
           maxLength: 100
     PatchedUserRequest:
       type: object
-      description: Foydakanuvchi malumotlarini ko'rsatish uchun serializer
+      description: Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer
       properties:
         first_name:
           type: string
@@ -5337,6 +5341,31 @@ components:
           type: string
           nullable: true
           description: Foydalanuvchi o'zi, tajribasi va nima qila olishi haqida
+        is_kyc_verified:
+          type: boolean
+          title: Shaxsi tasdiqlanganmi?
+        is_two_factor_enabled:
+          type: boolean
+          title: 2FA yoqilganmi?
+        is_staff:
+          type: boolean
+          title: Staff status
+          description: Designates whether the user can log into this admin site.
+        skills:
+          title: Ko'nikmalar (skills)
+          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        location:
+          type: string
+          nullable: true
+          title: Joylashuv
+          description: 'Masalan: Toshkent, Uzbekistan'
+          maxLength: 255
+        availability:
+          type: string
+          nullable: true
+          title: Mavjudlik jadvali
+          description: 'Masalan: Dushanba-Juma, 9:00-18:00'
+          maxLength: 255
     PatchedWorkSubmissionRequest:
       type: object
       properties:
@@ -5927,7 +5956,7 @@ components:
       - code
     User:
       type: object
-      description: Foydakanuvchi malumotlarini ko'rsatish uchun serializer
+      description: Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer
       properties:
         id:
           type: integer
@@ -5948,6 +5977,9 @@ components:
           format: uri
           nullable: true
           title: Profil rasmi
+        avatar_url:
+          type: string
+          readOnly: true
         bio:
           type: string
           nullable: true
@@ -5973,12 +6005,29 @@ components:
           nullable: true
         is_kyc_verified:
           type: boolean
-          readOnly: true
           title: Shaxsi tasdiqlanganmi?
         is_two_factor_enabled:
           type: boolean
-          readOnly: true
           title: 2FA yoqilganmi?
+        is_staff:
+          type: boolean
+          title: Staff status
+          description: Designates whether the user can log into this admin site.
+        skills:
+          title: Ko'nikmalar (skills)
+          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        location:
+          type: string
+          nullable: true
+          title: Joylashuv
+          description: 'Masalan: Toshkent, Uzbekistan'
+          maxLength: 255
+        availability:
+          type: string
+          nullable: true
+          title: Mavjudlik jadvali
+          description: 'Masalan: Dushanba-Juma, 9:00-18:00'
+          maxLength: 255
         skill_tests:
           type: array
           items:
@@ -5990,12 +6039,11 @@ components:
             $ref: '#/components/schemas/PortfolioProject'
           readOnly: true
       required:
+      - avatar_url
       - barter_rating
       - email
       - freelance_rating
       - id
-      - is_kyc_verified
-      - is_two_factor_enabled
       - last_activity
       - portfolio_projects
       - skill_tests
@@ -6039,7 +6087,7 @@ components:
       - re_password
     UserRequest:
       type: object
-      description: Foydakanuvchi malumotlarini ko'rsatish uchun serializer
+      description: Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer
       properties:
         first_name:
           type: string
@@ -6056,6 +6104,31 @@ components:
           type: string
           nullable: true
           description: Foydalanuvchi o'zi, tajribasi va nima qila olishi haqida
+        is_kyc_verified:
+          type: boolean
+          title: Shaxsi tasdiqlanganmi?
+        is_two_factor_enabled:
+          type: boolean
+          title: 2FA yoqilganmi?
+        is_staff:
+          type: boolean
+          title: Staff status
+          description: Designates whether the user can log into this admin site.
+        skills:
+          title: Ko'nikmalar (skills)
+          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        location:
+          type: string
+          nullable: true
+          title: Joylashuv
+          description: 'Masalan: Toshkent, Uzbekistan'
+          maxLength: 255
+        availability:
+          type: string
+          nullable: true
+          title: Mavjudlik jadvali
+          description: 'Masalan: Dushanba-Juma, 9:00-18:00'
+          maxLength: 255
     UserSubscription:
       type: object
       properties:

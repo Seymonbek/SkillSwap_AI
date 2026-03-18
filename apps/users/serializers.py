@@ -30,26 +30,37 @@ class PortfolioProjectSerializer(serializers.ModelSerializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """Foydakanuvchi malumotlarini ko'rsatish uchun serializer"""
+    """Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer"""
     skill_tests = SkillTestSerializer(many=True, read_only=True)
     portfolio_projects = PortfolioProjectSerializer(many=True, read_only=True)
+    
+    # 🔥 YANGI: Avatar URL (to'liq URL qaytarish uchun)
+    avatar_url = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        # API orqali qaysi malumotlarni ko'rsatish kerakligi
+        # API orqali qaysi ma'lumotlarni ko'rsatish kerakligi
         fields = (
-            'id', 'email', 'first_name', 'last_name', 'avatar', 'bio',
+            'id', 'email', 'first_name', 'last_name', 'avatar', 'avatar_url', 'bio',
             'barter_rating', 'freelance_rating',
             'streak_days', 'last_activity',
             'is_kyc_verified', 'is_two_factor_enabled', 'is_staff',
+            # 🔥 QIDIRUV FILTRLARI UCHUN MAYDONLAR
+            'skills', 'location', 'availability',
             'skill_tests', 'portfolio_projects'
         )
-        # Faqat o'qish uchun mo'ljallangan maydonlar (User o'zi o'zgartira olmasin!)
+        # Faqat o'qish uchun mo'ljallangan maydonlar
         read_only_fields = (
             'email', 'barter_rating', 'freelance_rating',
             'streak_days', 'last_activity',
-            'is_kyc_verified', 'is_two_factor_enabled', 'is_staff'
         )
+        
+    def get_avatar_url(self, obj):
+        if obj.avatar:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.avatar.url)
+        return None
 
 
 class ReviewSerializer(serializers.ModelSerializer):
