@@ -894,6 +894,72 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/v1/barter/sessions/{id}/complete_session/:
+    post:
+      operationId: barter_sessions_complete_session_create
+      summary: Darsni yakunlash va Tokenlarni o'tkazish
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - barter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BarterSession'
+          description: ''
+  /api/v1/barter/sessions/{id}/start_session/:
+    post:
+      operationId: barter_sessions_start_session_create
+      summary: Darsni boshlash
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+        required: true
+      tags:
+      - barter
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BarterSessionRequest'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BarterSession'
+          description: ''
   /api/v1/barter/sessions/matchmaking/:
     post:
       operationId: barter_sessions_matchmaking_create

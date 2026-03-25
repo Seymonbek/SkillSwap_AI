@@ -8,6 +8,9 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from .models import BarterSession, MentorshipRequest
 from .serializers import BarterSessionSerializer, MentorshipRequestSerializer, MatchmakingSerializer
 from .matchmaking import AIMatchmakingService
+from .services import BarterSessionService
+from rest_framework.exceptions import ValidationError
+from django.utils import timezone
 from apps.chat.models import ChatRoom
 
 
@@ -25,7 +28,64 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
         )
 
     def perform_create(self, serializer):
-        serializer.save(student=self.request.user)
+        user = self.request.user
+        
+        # Kunlik 2 soat (120 daqiqa) limit tekshiruvi
+        today = timezone.now().date()
+        total_minutes = BarterSession.objects.filter(
+            models.Q(student=user) | models.Q(mentor=user),
+            scheduled_time__date=today
+        ).exclude(status__in=['CANCELLED', 'REJECTED']).aggregate(
+            total=models.Sum('duration_minutes')
+        )['total'] or 0
+        
+        # Agar scheduled_time bugun bo'lsa tekshiramiz
+        scheduled_time = serializer.validated_data.get('scheduled_time')
+        duration = serializer.validated_data.get('duration_minutes', 60)
+        
+        if scheduled_time and scheduled_time.date() == today:
+            if total_minutes + duration > 120:
+                raise ValidationError("Bugungi 2 soatlik (120 daqiqa) limitingiz tugadi.")
+                
+        serializer.save(student=user)
+
+    @extend_schema(summary="Darsni boshlash")
+    @action(detail=True, methods=['post'])
+    def start_session(self, request, pk=None):
+        session = self.get_object()
+        
+        # Kunlik limit tekshiruvi (start qilish paytida ham, ob-havo o'zgargan bo'lsa)
+        today = timezone.now().date()
+        total_minutes = BarterSession.objects.filter(
+            models.Q(student=request.user) | models.Q(mentor=request.user),
+            scheduled_time__date=today
+        ).exclude(id=session.id).exclude(status__in=['CANCELLED', 'REJECTED']).aggregate(
+            total=models.Sum('duration_minutes')
+        )['total'] or 0
+        
+        if total_minutes >= 120:
+            return Response({"error": "Bugungi 2 soatlik limitingiz tugadi. Darsni boshlay olmaysiz."}, status=status.HTTP_400_BAD_REQUEST)
+            
+        try:
+            session = BarterSessionService.start_session(session, request.user)
+            return Response({"message": "Dars boshlandi!", "status": session.status})
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @extend_schema(summary="Darsni yakunlash va Tokenlarni o'tkazish")
+    @action(detail=True, methods=['post'])
+    def complete_session(self, request, pk=None):
+        session = self.get_object()
+        try:
+            session = BarterSessionService.complete_session(session, request.user)
+            return Response({
+                "message": "Dars muvaffaqiyatli yakunlandi. Tokenlar o'tkazildi.",
+                "duration_minutes": session.duration_minutes,
+                "earned_tokens": session.earned_tokens,
+                "status": session.status
+            })
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @extend_schema(
         summary="🔥 AI Sherik topish (Matchmaking)",
