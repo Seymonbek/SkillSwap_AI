@@ -78,6 +78,8 @@ class AIMatchmakingService:
             user.last_name,
             user.bio or '',
             user.email,
+            "Biladi: " + ", ".join(user.skills_offered) if user.skills_offered else '',
+            "O'rganmoqchi: " + ", ".join(user.skills_wanted) if user.skills_wanted else ''
         ]))
 
         if not profile_text.strip():

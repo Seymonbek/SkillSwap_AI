@@ -60,7 +60,8 @@ class User(AbstractUser):
     embedding = models.JSONField(null=True, blank=True, verbose_name="AI Vektor")
     
     # 🔥 QIDIRUV FILTRLARI UCHUN MAYDONLAR
-    skills = models.JSONField(default=list, blank=True, verbose_name="Ko'nikmalar (skills)", help_text="Masalan: ['Python', 'Django', 'React']")
+    skills_offered = models.JSONField(default=list, blank=True, verbose_name="O'rgata oladigan bilimlar", help_text="Masalan: ['Python', 'Django']")
+    skills_wanted = models.JSONField(default=list, blank=True, verbose_name="O'rganmoqchi bo'lgan narsalar", help_text="Masalan: ['Design', 'English']")
     location = models.CharField(max_length=255, blank=True, null=True, verbose_name="Joylashuv", help_text="Masalan: Toshkent, Uzbekistan")
     availability = models.CharField(max_length=255, blank=True, null=True, verbose_name="Mavjudlik jadvali", help_text="Masalan: Dushanba-Juma, 9:00-18:00")
 

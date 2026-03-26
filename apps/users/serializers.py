@@ -29,6 +29,27 @@ class PortfolioProjectSerializer(serializers.ModelSerializer):
         read_only_fields = ['is_verified', 'ai_score', 'ai_feedback', 'created_at'] # Bularni faqat AI to'ldiradi
 
 
+class UserLiteSerializer(serializers.ModelSerializer):
+    """
+    Qisqartirilgan User ma'lumotlari (BarterSession kabi joylarda nested qilib ishlatish uchun)
+    """
+    avatar_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = (
+            'id', 'email', 'first_name', 'last_name', 'avatar', 'avatar_url',
+            'barter_rating', 'trust_score'
+        )
+
+    def get_avatar_url(self, obj):
+        if obj.avatar:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.avatar.url)
+        return None
+
+
 class UserSerializer(serializers.ModelSerializer):
     """Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer"""
     skill_tests = SkillTestSerializer(many=True, read_only=True)
@@ -46,7 +67,7 @@ class UserSerializer(serializers.ModelSerializer):
             'streak_days', 'last_activity',
             'is_kyc_verified', 'is_two_factor_enabled', 'is_staff',
             # 🔥 QIDIRUV FILTRLARI UCHUN MAYDONLAR
-            'skills', 'location', 'availability',
+            'skills_offered', 'skills_wanted', 'location', 'availability',
             'skill_tests', 'portfolio_projects'
         )
         # Faqat o'qish uchun mo'ljallangan maydonlar

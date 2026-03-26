@@ -4319,6 +4319,14 @@ components:
           type: string
           format: uuid
           readOnly: true
+        mentor_detail:
+          allOf:
+          - $ref: '#/components/schemas/UserLite'
+          readOnly: true
+        student_detail:
+          allOf:
+          - $ref: '#/components/schemas/UserLite'
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -4383,10 +4391,12 @@ components:
       - ended_at
       - id
       - mentor
+      - mentor_detail
       - scheduled_time
       - started_at
       - status
       - student
+      - student_detail
       - token_cost
       - topic
       - updated_at
@@ -4896,6 +4906,14 @@ components:
           type: string
           format: uuid
           readOnly: true
+        mentor_detail:
+          allOf:
+          - $ref: '#/components/schemas/UserLite'
+          readOnly: true
+        student_detail:
+          allOf:
+          - $ref: '#/components/schemas/UserLite'
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -4939,9 +4957,11 @@ components:
       - created_at
       - id
       - mentor
+      - mentor_detail
       - message
       - status
       - student
+      - student_detail
       - updated_at
     MentorshipRequestRequest:
       type: object
@@ -5417,9 +5437,12 @@ components:
           type: boolean
           title: Staff status
           description: Designates whether the user can log into this admin site.
-        skills:
-          title: Ko'nikmalar (skills)
-          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        skills_offered:
+          title: O'rgata oladigan bilimlar
+          description: 'Masalan: [''Python'', ''Django'']'
+        skills_wanted:
+          title: O'rganmoqchi bo'lgan narsalar
+          description: 'Masalan: [''Design'', ''English'']'
         location:
           type: string
           nullable: true
@@ -6079,9 +6102,12 @@ components:
           type: boolean
           title: Staff status
           description: Designates whether the user can log into this admin site.
-        skills:
-          title: Ko'nikmalar (skills)
-          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        skills_offered:
+          title: O'rgata oladigan bilimlar
+          description: 'Masalan: [''Python'', ''Django'']'
+        skills_wanted:
+          title: O'rganmoqchi bo'lgan narsalar
+          description: 'Masalan: [''Design'', ''English'']'
         location:
           type: string
           nullable: true
@@ -6151,6 +6177,83 @@ components:
       - email
       - password
       - re_password
+    UserLite:
+      type: object
+      description: Qisqartirilgan User ma'lumotlari (BarterSession kabi joylarda nested
+        qilib ishlatish uchun)
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          title: Email pochta
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        avatar:
+          type: string
+          format: uri
+          nullable: true
+          title: Profil rasmi
+        avatar_url:
+          type: string
+          readOnly: true
+        barter_rating:
+          type: number
+          format: double
+          maximum: 5.0
+          minimum: 0.0
+          title: Barter ratingi
+        trust_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          title: Trust Score (Ishonch darajasi)
+      required:
+      - avatar_url
+      - email
+      - id
+    UserLiteRequest:
+      type: object
+      description: Qisqartirilgan User ma'lumotlari (BarterSession kabi joylarda nested
+        qilib ishlatish uchun)
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          title: Email pochta
+          maxLength: 254
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        avatar:
+          type: string
+          format: binary
+          nullable: true
+          title: Profil rasmi
+        barter_rating:
+          type: number
+          format: double
+          maximum: 5.0
+          minimum: 0.0
+          title: Barter ratingi
+        trust_score:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          title: Trust Score (Ishonch darajasi)
+      required:
+      - email
     UserRequest:
       type: object
       description: Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer
@@ -6180,9 +6283,12 @@ components:
           type: boolean
           title: Staff status
           description: Designates whether the user can log into this admin site.
-        skills:
-          title: Ko'nikmalar (skills)
-          description: 'Masalan: [''Python'', ''Django'', ''React'']'
+        skills_offered:
+          title: O'rgata oladigan bilimlar
+          description: 'Masalan: [''Python'', ''Django'']'
+        skills_wanted:
+          title: O'rganmoqchi bo'lgan narsalar
+          description: 'Masalan: [''Design'', ''English'']'
         location:
           type: string
           nullable: true

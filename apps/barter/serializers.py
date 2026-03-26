@@ -1,13 +1,20 @@
 from rest_framework import serializers
+from apps.users.serializers import UserLiteSerializer
 from .models import BarterSession, MentorshipRequest
 
 class BarterSessionSerializer(serializers.ModelSerializer):
+    mentor_detail = UserLiteSerializer(source='mentor', read_only=True)
+    student_detail = UserLiteSerializer(source='student', read_only=True)
+
     class Meta:
         model = BarterSession
         fields = '__all__'
         read_only_fields = ['student', 'status', 'token_cost', 'started_at', 'ended_at', 'earned_tokens', 'created_at']
 
 class MentorshipRequestSerializer(serializers.ModelSerializer):
+    mentor_detail = UserLiteSerializer(source='mentor', read_only=True)
+    student_detail = UserLiteSerializer(source='student', read_only=True)
+
     class Meta:
         model = MentorshipRequest
         fields = '__all__'
