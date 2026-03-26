@@ -32,7 +32,15 @@ class NotificationService:
     """
 
     @staticmethod
-    def send_notification(user, title, message, notification_type='SYSTEM'):
+    def send_notification(
+        user,
+        title,
+        message,
+        notification_type='SYSTEM',
+        action_url=None,
+        entity_type=None,
+        entity_id=None,
+    ):
         """
         Universal xabar yuborish funksiyasi.
         1. Bazaga saqlaydi.
@@ -45,7 +53,10 @@ class NotificationService:
             recipient=user,
             title=title,
             message=message,
-            notification_type=notification_type
+            notification_type=notification_type,
+            action_url=action_url,
+            entity_type=entity_type,
+            entity_id=str(entity_id) if entity_id is not None else None,
         )
 
         # 2. WebSocket (Real-time Push)
@@ -61,6 +72,11 @@ class NotificationService:
                         "id": str(notification.id),
                         "title": title,
                         "message": message,
+                        "notification_type": notification.notification_type,
+                        "action_url": notification.action_url,
+                        "entity_type": notification.entity_type,
+                        "entity_id": notification.entity_id,
+                        "is_read": notification.is_read,
                         "created_at": str(notification.created_at)
                     }
                 }

@@ -1,11 +1,11 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from .models import ChatRoom, Message
-from apps.users.serializers import UserSerializer
+from apps.users.serializers import PublicUserSerializer
 
 
 class MessageSerializer(serializers.ModelSerializer):
-    sender_detail = UserSerializer(source='sender', read_only=True)
+    sender_detail = PublicUserSerializer(source='sender', read_only=True)
 
     class Meta:
         model = Message
@@ -19,7 +19,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class ChatRoomSerializer(serializers.ModelSerializer):
     last_message = serializers.SerializerMethodField()
-    participants = UserSerializer(many=True, read_only=True)
+    participants = PublicUserSerializer(many=True, read_only=True)
     unread_count = serializers.SerializerMethodField()
     
     # 🔥 YANGI: Avatar URL
@@ -46,6 +46,7 @@ class ChatRoomSerializer(serializers.ModelSerializer):
             return obj.unread_count_for(request.user)
         return 0
         
+    @extend_schema_field(serializers.URLField(allow_null=True))
     def get_avatar_url(self, obj):
         if obj.avatar:
             request = self.context.get('request')

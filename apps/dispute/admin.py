@@ -30,16 +30,37 @@ class DisputeAdmin(ModelAdmin):
     def resolve_refund_client(self, request, queryset):
         for dispute in queryset:
             from .services import DisputeResolutionService
-            DisputeResolutionService.resolve_dispute(dispute.id, 'REFUND_CLIENT', "Admin orqali hal qilindi.", request.user)
+            DisputeResolutionService.resolve_dispute(
+                dispute.id,
+                'REFUND_CLIENT',
+            )
+            dispute.admin_comment = "Admin orqali hal qilindi."
+            dispute.save(update_fields=['admin_comment'])
 
     @admin.action(description="Resolution: Frilanserga pulni o'tkazish (RELEASE_FREELANCER)")
     def resolve_release_freelancer(self, request, queryset):
         for dispute in queryset:
             from .services import DisputeResolutionService
-            DisputeResolutionService.resolve_dispute(dispute.id, 'RELEASE_FREELANCER', "Admin orqali hal qilindi.", request.user)
+            DisputeResolutionService.resolve_dispute(
+                dispute.id,
+                'RELEASE_FREELANCER',
+            )
+            dispute.admin_comment = "Admin orqali hal qilildi."
+            dispute.save(update_fields=['admin_comment'])
 
     @admin.action(description="Resolution: 50/50 bo'lish (SPLIT_50_50)")
     def resolve_split_50_50(self, request, queryset):
         for dispute in queryset:
             from .services import DisputeResolutionService
-            DisputeResolutionService.resolve_dispute(dispute.id, 'SPLIT_50_50', "Admin orqali hal qilindi.", request.user)
+            if dispute.contract:
+                total_amount = dispute.contract.total_amount
+                refund_amount = total_amount / 2
+                release_amount = total_amount - refund_amount
+                DisputeResolutionService.resolve_dispute(
+                    dispute.id,
+                    'SPLIT',
+                    refund_amount=refund_amount,
+                    release_amount=release_amount,
+                )
+                dispute.admin_comment = "Admin tomonidan 50/50 split bilan hal qilindi."
+                dispute.save(update_fields=['admin_comment'])

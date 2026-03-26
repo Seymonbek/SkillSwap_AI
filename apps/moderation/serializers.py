@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from apps.dispute.models import Dispute, DisputeEvidence
 from apps.users.models import KYC, User
 from apps.freelance.models import Contract
@@ -32,6 +33,13 @@ class AdminDisputeSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['status', 'resolution', 'resolved_at']
 
+
+class AdminDisputeResolveSerializer(serializers.Serializer):
+    resolution_type = serializers.ChoiceField(choices=Dispute.RESOLUTION_CHOICES, required=True)
+    refund_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    release_amount = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    admin_comment = serializers.CharField(required=False, allow_blank=True)
+
 class AdminKYCSerializer(serializers.ModelSerializer):
     user_email = serializers.CharField(source='user.email', read_only=True)
     
@@ -45,14 +53,21 @@ class AdminKYCSerializer(serializers.ModelSerializer):
             'id', 'user_email', 'document_photo', 'selfie_photo', 
             'status', 'rejection_reason', 'created_at', 'action'
         ]
-        read_only_fields = ['status', 'created_at']
+        read_only_fields = ['document_photo', 'selfie_photo', 'status', 'created_at']
+
+
+class AdminKYCReviewSerializer(serializers.Serializer):
+    action = serializers.ChoiceField(choices=['APPROVE', 'REJECT'], write_only=True)
+    rejection_reason = serializers.CharField(write_only=True, required=False, allow_blank=True)
 
 class AdminUserSerializer(serializers.ModelSerializer):
     kyc_status = serializers.CharField(source='kyc_data.status', read_only=True, default='NOT_SUBMITTED')
     wallet_balance = serializers.DecimalField(source='wallet.usd_balance', max_digits=12, decimal_places=2, read_only=True)
-    
-    # Bloklash uchun
-    is_banned = serializers.BooleanField(source='is_active') # Django is_active=False qilsa ban bo'ladi
+    is_banned = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.BooleanField)
+    def get_is_banned(self, obj):
+        return not obj.is_active
 
     class Meta:
         model = User

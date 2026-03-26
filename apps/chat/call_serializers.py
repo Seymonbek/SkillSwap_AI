@@ -1,12 +1,12 @@
 from rest_framework import serializers
 from .call_models import VideoCall
-from apps.users.serializers import UserSerializer
+from apps.users.serializers import PublicUserSerializer
 
 
 class VideoCallSerializer(serializers.ModelSerializer):
     """Qo'ng'iroq tarixini ko'rsatish"""
-    caller_detail = UserSerializer(source='caller', read_only=True)
-    callee_detail = UserSerializer(source='callee', read_only=True)
+    caller_detail = PublicUserSerializer(source='caller', read_only=True)
+    callee_detail = PublicUserSerializer(source='callee', read_only=True)
     duration = serializers.CharField(source='duration_display', read_only=True)
     duration_seconds = serializers.IntegerField(read_only=True)
 

@@ -1,6 +1,8 @@
 from django.contrib import admin
 from unfold.admin import ModelAdmin
+from django.db import transaction
 from .models import PaymentTransaction, PayoutRequest
+from apps.notifications.services import NotificationService
 
 @admin.register(PaymentTransaction)
 class PaymentTransactionAdmin(ModelAdmin):
@@ -24,27 +26,42 @@ class PayoutRequestAdmin(ModelAdmin):
     def approve_payout(self, request, queryset):
         for payout in queryset:
             if payout.status == 'PENDING':
-                # Bu yerda Stripe Connect API chaqiriladi (Real loyihada)
-                # Hozircha shunchaki statusni o'zgartiramiz
-                payout.status = 'PAID'
-                payout.save()
-                
-                # Tranzaksiya tarixiga yozamiz
-                PaymentTransaction.objects.create(
-                    user=payout.user,
-                    amount=payout.amount,
-                    transaction_type='withdrawal',
-                    status='success',
-                    description=f"Pul yechish: {payout.method}"
-                )
+                with transaction.atomic():
+                    payout.status = 'PAID'
+                    payout.save(update_fields=['status'])
+                    PaymentTransaction.objects.create(
+                        user=payout.user,
+                        amount=payout.amount,
+                        transaction_type='withdrawal',
+                        status='success',
+                        description=f"Pul yechish: {payout.method}"
+                    )
+                    NotificationService.send_notification(
+                        user=payout.user,
+                        title="Payout tasdiqlandi",
+                        message=f"${payout.amount} payout so'rovingiz tasdiqlandi.",
+                        notification_type='PAYMENT',
+                        action_url='/wallet/payouts',
+                        entity_type='payout_request',
+                        entity_id=payout.id,
+                    )
 
     @admin.action(description="Tanlangan so'rovlarni rad etish")
     def reject_payout(self, request, queryset):
         for payout in queryset:
             if payout.status == 'PENDING':
-                payout.status = 'REJECTED'
-                payout.save()
-                
-                # Pulni user balansiga qaytarish kerak (Agar yechib olingan bo'lsa)
-                # Hozircha bu logika PayoutService da bo'lishi kerak
-                pass
+                with transaction.atomic():
+                    wallet = payout.user.wallet
+                    wallet.usd_balance += payout.amount
+                    wallet.save(update_fields=['usd_balance'])
+                    payout.status = 'REJECTED'
+                    payout.save(update_fields=['status'])
+                    NotificationService.send_notification(
+                        user=payout.user,
+                        title="Payout rad etildi",
+                        message=f"${payout.amount} payout so'rovingiz rad etildi va balansga qaytarildi.",
+                        notification_type='PAYMENT',
+                        action_url='/wallet/payouts',
+                        entity_type='payout_request',
+                        entity_id=payout.id,
+                    )

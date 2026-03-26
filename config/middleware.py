@@ -40,20 +40,13 @@ class TokenAuthMiddleware(BaseMiddleware):
     async def __call__(self, scope, receive, send):
         close_old_connections()
 
-        # Logikani tekshirish uchun print
         query_string = scope.get("query_string", b"").decode("utf-8")
         qs = parse_qs(query_string)
         token = qs.get("token")
 
-        print(f"DEBUG: Kelgan Query String: {query_string}")  # Terminalga chiqadi
-        print(f"DEBUG: Topilgan Token: {token}")  # Terminalga chiqadi
-
         if token:
-            user = await get_user(token[0])
-            scope["user"] = user
-            print(f"DEBUG: User aniqlandi: {user}")
+            scope["user"] = await get_user(token[0])
         else:
             scope["user"] = AnonymousUser()
-            print("DEBUG: Token yo'q, AnonymousUser")
 
         return await super().__call__(scope, receive, send)

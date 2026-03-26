@@ -1,20 +1,22 @@
 from rest_framework import generics, filters
+from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
 from django.db.models import Q
 
 from apps.users.models import User
 from apps.freelance.models import Job
-from apps.users.serializers import UserSerializer
+from apps.users.serializers import PublicUserSerializer
 from apps.freelance.serializers import JobSerializer
 from .services import VectorService
+from apps.common.pagination import StandardResultsSetPagination
 
 
 @extend_schema_view(
     list=extend_schema(
         tags=['6. QIDIRUV: Mentorlar va Frilanserlar'],
         parameters=[
-            OpenApiParameter(name='search', description='Ism, Familiya, Email, Bio bo\'yicha qidiruv'),
+            OpenApiParameter(name='search', description='Ism, Familiya, Bio bo\'yicha qidiruv'),
             OpenApiParameter(name='skills', description='Ko\'nikmalar bo\'yicha qidiruv (vergul bilan ajratilgan)'),
             OpenApiParameter(name='location', description='Joylashuv'),
             OpenApiParameter(name='availability', description='Mavjudlik jadvali'),
@@ -36,11 +38,13 @@ class UserSearchAPIView(generics.ListAPIView):
     - barter_rating: Barter reytingi (masalan: 4.5 dan yuqori)
     - freelance_rating: Frilans reytingi
     """
-    serializer_class = UserSerializer
+    permission_classes = [AllowAny]
+    serializer_class = PublicUserSerializer
+    pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, DjangoFilterBackend, filters.OrderingFilter]
     
     # Qidiruv maydonlari (Full-Text Search - zaxira varianti)
-    search_fields = ['first_name', 'last_name', 'email', 'bio']
+    search_fields = ['first_name', 'last_name', 'bio']
     
     # Aniq filtrlar
     filterset_fields = {
@@ -52,7 +56,7 @@ class UserSearchAPIView(generics.ListAPIView):
     ordering_fields = ['barter_rating', 'freelance_rating', 'date_joined']
 
     def get_queryset(self):
-        queryset = User.objects.filter(is_active=True)
+        queryset = User.objects.filter(is_active=True).prefetch_related('skill_tests', 'portfolio_projects').order_by('-barter_rating', '-date_joined')
         search_query = self.request.query_params.get('search', None)
         skills = self.request.query_params.get('skills', None)
         location = self.request.query_params.get('location', None)
@@ -63,7 +67,8 @@ class UserSearchAPIView(generics.ListAPIView):
             skill_list = [s.strip().lower() for s in skills.split(',')]
             for skill in skill_list:
                 queryset = queryset.filter(
-                    Q(skills__icontains=skill) | 
+                    Q(skills_offered__icontains=skill) |
+                    Q(skills_wanted__icontains=skill) |
                     Q(bio__icontains=skill) |
                     Q(portfolio_projects__title__icontains=skill)
                 ).distinct()
@@ -114,8 +119,10 @@ class JobSearchAPIView(generics.ListAPIView):
     - budget: Byudjet (min/max)
     - status: Ish holati (OPEN, IN_PROGRESS)
     """
-    queryset = Job.objects.filter(status='OPEN') # Faqat ochiq ishlarni ko'rsatamiz
+    permission_classes = [AllowAny]
+    queryset = Job.objects.filter(status='OPEN').select_related('client').order_by('-created_at') # Faqat ochiq ishlarni ko'rsatamiz
     serializer_class = JobSerializer
+    pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, DjangoFilterBackend, filters.OrderingFilter]
     
     search_fields = ['title', 'description', 'required_skills']

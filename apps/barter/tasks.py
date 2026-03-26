@@ -5,8 +5,26 @@ from django.db.models import F
 from decimal import Decimal
 from datetime import timedelta
 from apps.notifications.services import NotificationService
+from apps.barter.matchmaking import AIMatchmakingService
 
 User = get_user_model()
+
+
+@shared_task
+def update_user_embedding_task(user_id):
+    """
+    Foydalanuvchi profili o'zgarganda embeddingni yangilaydi.
+    """
+    try:
+        user = User.objects.get(id=user_id)
+    except User.DoesNotExist:
+        return "user_not_found"
+
+    try:
+        AIMatchmakingService.update_user_embedding(user)
+        return "embedding_updated"
+    except Exception:
+        return "embedding_update_failed"
 
 
 @shared_task

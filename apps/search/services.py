@@ -1,6 +1,9 @@
 import google.genai as genai
 from django.conf import settings
 import numpy as np
+import logging
+
+logger = logging.getLogger(__name__)
 
 class VectorService:
     """
@@ -23,8 +26,8 @@ class VectorService:
                 contents=text,
             )
             return result.embeddings[0].values
-        except Exception as e:
-            print(f"Embedding Error: {e}")
+        except Exception:
+            logger.warning("Embedding generation failed.", exc_info=True)
             return None
 
     @staticmethod

@@ -13,15 +13,15 @@ def check_user_streaks():
     """
     yesterday = timezone.now().date() - timedelta(days=1)
 
-    # kimning oxirgi faolligi kechadan oldin bo'lgan? (Yani kecha kirgan)
+    # Kimning oxirgi faolligi kechadan ham oldin bo'lsa, uning streak'i uzilgan.
     lazy_users = User.objects.filter(
-        last_activity__gte=yesterday,
+        last_activity__date__lt=yesterday,
         streak_days__gt=0
     )
 
     count = 0
     for user in lazy_users:
-        old_streak = 0
+        old_streak = user.streak_days
 
         # Jazolaymiz
         user.streak_days = 0
@@ -33,7 +33,7 @@ def check_user_streaks():
                 user=user,
                 title="Olovingiz o'chdi",
                 message=f"Siz kecha kirmadingiz va {old_streak} kunlik streakingizni yo'qotdingiz. Bugun kirib yangisini boshlang!",
-                notification_type='warning'
+                notification_type='SYSTEM'
             )
         except:
             pass
@@ -55,7 +55,7 @@ def update_user_activity_and_streak(user_id):
 
         # Olov (Streak) mantiqimiz...
         if not user.last_activity or user.last_activity.date() < now.date():
-            if user.last_activity and user.last_activity.date() == (now - timezone.timedelta(days=1)).date():
+            if user.last_activity and user.last_activity.date() == (now - timedelta(days=1)).date():
                 user.streak_days += 1
             else:
                 user.streak_days = 1

@@ -6,6 +6,7 @@ from django.utils import timezone
 from .models import ChatRoom
 from .call_models import VideoCall
 from django.contrib.auth import get_user_model
+from apps.common.models import AuditLog
 
 User = get_user_model()
 
@@ -445,7 +446,18 @@ class CallConsumer(AsyncWebsocketConsumer):
                 user=callee,
                 title=f"📞 Kiruvchi {call.get_call_type_display()}",
                 message=f"{caller.get_full_name() or caller.email} sizga qo'ng'iroq qilmoqda.",
-                notification_type='CHAT'
+                notification_type='CHAT',
+                action_url=f"/chat?room={room_id}",
+                entity_type='video_call',
+                entity_id=call.id,
+            )
+
+            AuditLog.objects.create(
+                actor=caller,
+                action='SENSITIVE',
+                target_model='VideoCall',
+                target_id=str(call.id),
+                details={'event': 'call_initiated', 'call_type': call_type}
             )
 
             return call
@@ -469,6 +481,13 @@ class CallConsumer(AsyncWebsocketConsumer):
                 update_fields.append('ended_at')
 
             call.save(update_fields=update_fields)
+            AuditLog.objects.create(
+                actor=self.user,
+                action='SENSITIVE',
+                target_model='VideoCall',
+                target_id=str(call.id),
+                details={'event': f'call_status_{new_status.lower()}'}
+            )
             return call
         except VideoCall.DoesNotExist:
             return None

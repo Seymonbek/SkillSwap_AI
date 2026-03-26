@@ -1,13 +1,14 @@
 from rest_framework import serializers
-from djoser.serializers import UserSerializer as BaseUserCreateSerializer, UserCreateSerializer
+from djoser.serializers import UserSerializer as DjoserUserSerializer, UserCreateSerializer as DjoserUserCreateSerializer
+from drf_spectacular.utils import extend_schema_field
 from .models import User, Review, SkillTest, PortfolioProject, KYC
 from rest_framework.exceptions import ValidationError
 
-class UserCreateSerializer(BaseUserCreateSerializer):
+class UserCreateSerializer(DjoserUserCreateSerializer):
     """
     Foydalanuvchi yaratish (ro'yxatdan o'tish) uchun serializer
     """
-    class Meta(UserCreateSerializer.Meta):
+    class Meta(DjoserUserCreateSerializer.Meta):
         # Model sifatida o'zimizning User modelimizni ko'rsatamiz
         model = User
 
@@ -42,6 +43,7 @@ class UserLiteSerializer(serializers.ModelSerializer):
             'barter_rating', 'trust_score'
         )
 
+    @extend_schema_field(serializers.URLField(allow_null=True))
     def get_avatar_url(self, obj):
         if obj.avatar:
             request = self.context.get('request')
@@ -50,7 +52,31 @@ class UserLiteSerializer(serializers.ModelSerializer):
         return None
 
 
-class UserSerializer(serializers.ModelSerializer):
+class PublicUserSerializer(serializers.ModelSerializer):
+    """Public qidiruv va katalog uchun xavfsiz user ko'rinishi."""
+    avatar_url = serializers.SerializerMethodField()
+    skill_tests = SkillTestSerializer(many=True, read_only=True)
+    portfolio_projects = PortfolioProjectSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            'id', 'first_name', 'last_name', 'avatar', 'avatar_url', 'bio',
+            'barter_rating', 'freelance_rating', 'streak_days',
+            'is_kyc_verified', 'skills_offered', 'skills_wanted',
+            'location', 'availability', 'skill_tests', 'portfolio_projects'
+        )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_avatar_url(self, obj):
+        if obj.avatar:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.avatar.url)
+        return None
+
+
+class UserSerializer(DjoserUserSerializer):
     """Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer"""
     skill_tests = SkillTestSerializer(many=True, read_only=True)
     portfolio_projects = PortfolioProjectSerializer(many=True, read_only=True)
@@ -58,7 +84,7 @@ class UserSerializer(serializers.ModelSerializer):
     # 🔥 YANGI: Avatar URL (to'liq URL qaytarish uchun)
     avatar_url = serializers.SerializerMethodField()
 
-    class Meta:
+    class Meta(DjoserUserSerializer.Meta):
         model = User
         # API orqali qaysi ma'lumotlarni ko'rsatish kerakligi
         fields = (
@@ -76,6 +102,7 @@ class UserSerializer(serializers.ModelSerializer):
             'streak_days', 'last_activity',
         )
         
+    @extend_schema_field(serializers.URLField(allow_null=True))
     def get_avatar_url(self, obj):
         if obj.avatar:
             request = self.context.get('request')
@@ -91,13 +118,30 @@ class ReviewSerializer(serializers.ModelSerializer):
         read_only_fields = ['reviewer', 'created_at']
 
     def validate(self, data):
+        request = self.context['request']
+        session = data.get('session')
+        contract = data.get('contract')
+
         # O'ziga o'zi baho bera olmaydi
-        if data['receiver'] == self.context['request'].user:
+        if data['receiver'] == request.user:
             raise ValidationError("O'zingizga baho bera olmaysiz.")
 
         # Yoki Sessiya, yoki Shartnoma bo'lishi shart
-        if not data.get('session') and not data.get('contract'):
+        if not session and not contract:
             raise ValidationError("Baho qaysi dars yoki shartnoma uchunligini ko'rsating.")
+
+        if session and contract:
+            raise ValidationError("Baho faqat bitta obyektga bog'lanishi kerak: session yoki contract.")
+
+        if session:
+            participants = {session.mentor_id, session.student_id}
+            if request.user.id not in participants or data['receiver'].id not in participants:
+                raise ValidationError("Siz faqat o'zingiz qatnashgan barter sessiyasi uchun baho bera olasiz.")
+
+        if contract:
+            participants = {contract.client_id, contract.freelancer_id}
+            if request.user.id not in participants or data['receiver'].id not in participants:
+                raise ValidationError("Siz faqat o'zingiz qatnashgan shartnoma uchun baho bera olasiz.")
 
         return data
 
@@ -112,6 +156,31 @@ class TwoFactorVerifySerializer(serializers.Serializer):
     2FA kodini tasdiqlash.
     """
     code = serializers.CharField(max_length=6, min_length=6)
+
+
+class JWTLoginSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class TwoFactorLoginVerifySerializer(serializers.Serializer):
+    temp_token = serializers.CharField()
+    code = serializers.CharField(max_length=6, min_length=6)
+
+
+class JWTTokenPairSerializer(serializers.Serializer):
+    requires_2fa = serializers.BooleanField(default=False)
+    refresh = serializers.CharField()
+    access = serializers.CharField()
+
+
+class JWTTwoFactorChallengeSerializer(serializers.Serializer):
+    requires_2fa = serializers.BooleanField(default=True)
+    temp_token = serializers.CharField()
+
+
+class LogoutSerializer(serializers.Serializer):
+    refresh = serializers.CharField()
 
 
 class KYCSerializer(serializers.ModelSerializer):

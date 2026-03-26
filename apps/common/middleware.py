@@ -1,5 +1,31 @@
+import uuid
+
 from django.utils.deprecation import MiddlewareMixin
+
 from .models import AuditLog
+from .request_context import reset_request_id, set_request_id
+
+
+class RequestIDMiddleware(MiddlewareMixin):
+    """
+    Har bir request uchun kuzatuv identifikatori yaratadi yoki qabul qiladi.
+    """
+    header_name = 'HTTP_X_REQUEST_ID'
+    response_header = 'X-Request-ID'
+
+    def process_request(self, request):
+        request_id = request.META.get(self.header_name) or str(uuid.uuid4())
+        request.request_id = request_id
+        set_request_id(request_id)
+
+    def process_response(self, request, response):
+        request_id = getattr(request, 'request_id', None)
+        if request_id:
+            response[self.response_header] = request_id
+
+        reset_request_id()
+
+        return response
 
 class AuditLogMiddleware(MiddlewareMixin):
     """
@@ -14,8 +40,14 @@ class AuditLogMiddleware(MiddlewareMixin):
         if request.method not in ['POST', 'PUT', 'PATCH', 'DELETE']:
             return response
 
-        # Faqat ro'yxatdan o'tgan userlar uchun
-        if not request.user.is_authenticated:
+        auth_sensitive_paths = {
+            '/api/v1/auth/users/reset_password/',
+            '/api/v1/auth/users/reset_password_confirm/',
+            '/api/v1/auth/users/set_password/',
+        }
+
+        # Odatda authenticated userlar uchun, lekin ayrim auth endpointlar anon bo'lishi mumkin.
+        if not request.user.is_authenticated and request.path not in auth_sensitive_paths:
             return response
 
         # IP manzilni aniqlash
@@ -39,13 +71,18 @@ class AuditLogMiddleware(MiddlewareMixin):
         }
 
         AuditLog.objects.create(
-            actor=request.user,
+            actor=request.user if request.user.is_authenticated else None,
             action=action_map.get(request.method, 'UNKNOWN'),
             target_model=target_model,
             target_id=target_id,
             ip_address=ip,
             user_agent=request.META.get('HTTP_USER_AGENT', ''),
-            details={'path': request.path, 'method': request.method}
+            details={
+                'path': request.path,
+                'method': request.method,
+                'status_code': response.status_code,
+                'request_id': getattr(request, 'request_id', None),
+            }
         )
 
         return response

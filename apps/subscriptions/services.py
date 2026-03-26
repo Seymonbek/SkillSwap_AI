@@ -7,6 +7,10 @@ from apps.users.models import Wallet
 from apps.payments.models import PaymentTransaction
 from .models import SubscriptionPlan, UserSubscription
 from apps.notifications.services import NotificationService
+from apps.common.models import AuditLog
+import logging
+
+logger = logging.getLogger(__name__)
 
 class SubscriptionService:
     @staticmethod
@@ -66,9 +70,24 @@ class SubscriptionService:
                 user=user,
                 title="Tabriklaymiz! 🎉",
                 message=f"Siz muvaffaqiyatli '{plan.name}' obunasini faollashtirdingiz!",
-                notification_type='success'
+                notification_type='SYSTEM',
+                action_url='/subscriptions',
+                entity_type='subscription',
+                entity_id=subscription.id,
             )
-        except Exception as e:
-            print(f"Notification Error: {e}")
+        except Exception:
+            logger.warning("Subscription notification failed.", exc_info=True)
+
+        AuditLog.objects.create(
+            actor=user,
+            action='SENSITIVE',
+            target_model='UserSubscription',
+            target_id=str(subscription.id),
+            details={
+                'event': 'subscription_purchased',
+                'plan_slug': plan.slug,
+                'price': str(plan.price),
+            }
+        )
 
         return subscription

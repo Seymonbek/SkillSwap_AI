@@ -79,10 +79,37 @@ class ProposalViewSet(viewsets.ModelViewSet):
         if proposal.job.client != request.user:
             return Response({"error": "Siz bu taklifni qabul qila olmaysiz!"}, status=403)
 
+        if proposal.status == "ACCEPTED":
+            return Response({"error": "Bu taklif allaqachon qabul qilingan."}, status=400)
+
         proposal.status = "ACCEPTED"
         proposal.save()
 
-        return Response({"message": "Taklif qabul qilindi. Shartnoma tuzildi!"})
+        contract, created = Contract.objects.get_or_create(
+            job=proposal.job,
+            defaults={
+                "client": proposal.job.client,
+                "freelancer": proposal.freelancer,
+                "total_amount": proposal.proposed_price,
+                "status": "ACTIVE",
+            },
+        )
+
+        if not created:
+            contract.client = proposal.job.client
+            contract.freelancer = proposal.freelancer
+            contract.total_amount = proposal.proposed_price
+            contract.status = "ACTIVE"
+            contract.save(update_fields=["client", "freelancer", "total_amount", "status"])
+
+        proposal.job.status = "IN_PROGRESS"
+        proposal.job.save(update_fields=["status"])
+        Proposal.objects.filter(job=proposal.job).exclude(pk=proposal.pk).update(status="REJECTED")
+
+        return Response({
+            "message": "Taklif qabul qilindi. Shartnoma tuzildi!",
+            "contract_id": contract.id,
+        })
 
 
 # Shartnomalar
@@ -96,6 +123,8 @@ class ContractViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Contract.objects.none()
         # 🔥 OPTIMIZATSIYA: select_related
         return Contract.objects.select_related('client', 'freelancer', 'job').filter(
             db_models.Q(client=self.request.user) | db_models.Q(freelancer=self.request.user)
@@ -113,6 +142,8 @@ class MilestoneViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Milestone.objects.none()
         return Milestone.objects.select_related('contract').filter(
             db_models.Q(contract__client=self.request.user) | db_models.Q(contract__freelancer=self.request.user)
         )
@@ -271,14 +302,21 @@ class WorkSubmissionViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         """Frilanser ishni topshiradi."""
         contract = serializer.validated_data['contract']
-        submission = DeliveryService.submit_work(
+        self.created_submission = DeliveryService.submit_work(
             contract=contract,
             freelancer=self.request.user,
             file=serializer.validated_data.get('file'),
             link=serializer.validated_data.get('link', ''),
             comment=serializer.validated_data.get('comment', ''),
         )
-        return submission
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        output = WorkSubmissionSerializer(self.created_submission, context=self.get_serializer_context())
+        return Response(output.data, status=status.HTTP_201_CREATED, headers=headers)
 
     @action(detail=True, methods=['post'], url_path='approve')
     def approve(self, request, pk=None):

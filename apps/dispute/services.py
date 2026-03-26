@@ -38,6 +38,9 @@ class DisputeResolutionService:
         # 🔥 AGAR FREELANCE (PUL) NIZOSI BO'LSA
         contract = dispute.contract
         total_contract_value = contract.total_amount
+        client_wallet = Wallet.objects.select_for_update().get(user=contract.client)
+        if client_wallet.frozen_usd < total_contract_value:
+            raise ValidationError("Nizoni hal qilish uchun escrow hisobida yetarli muzlatilgan mablag' topilmadi.")
 
         # --- 1-SCENARIO: MIJOZ YUTDI (100% QAYTARISH) ---
         if resolution_type == 'REFUND_CLIENT':
@@ -69,7 +72,6 @@ class DisputeResolutionService:
             if (refund_amount + release_amount) != total_contract_value:
                 raise ValidationError(f"Summalar noto'g'ri! Jami: ${total_contract_value} bo'lishi kerak.")
 
-            client_wallet = contract.client.wallet
             freelancer_wallet = contract.freelancer.wallet
 
             # Hamyonlarni qulflab olamiz
@@ -118,6 +120,9 @@ class DisputeResolutionService:
             # D) Statuslarni yangilash
             contract.status = 'COMPLETED'
             contract.save()
+            if contract.job.status != 'COMPLETED':
+                contract.job.status = 'COMPLETED'
+                contract.job.save(update_fields=['status'])
 
             dispute.resolution = 'SPLIT'
             dispute.refund_amount = refund_amount
@@ -139,8 +144,8 @@ class DisputeResolutionService:
         Bu yerda pul emas, Tokenlar qaytariladi.
         """
         session = dispute.session
-        token_amount = session.token_cost
-        
+        token_amount = Decimal(session.earned_tokens or session.token_cost or 0)
+
         student_wallet = Wallet.objects.select_for_update().get(user=session.student)
         mentor_wallet = Wallet.objects.select_for_update().get(user=session.mentor)
 

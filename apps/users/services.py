@@ -1,6 +1,7 @@
 import pyotp
 from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
+from django.core import signing
 import json
 
 class TwoFactorService:
@@ -28,6 +29,17 @@ class TwoFactorService:
             return False
         totp = pyotp.totp.TOTP(secret)
         return totp.verify(code)
+
+    @staticmethod
+    def generate_login_challenge(user):
+        """2FA login oqimi uchun qisqa muddatli challenge token yaratadi."""
+        return signing.dumps({"user_id": str(user.id)}, salt="users.2fa.login")
+
+    @staticmethod
+    def resolve_login_challenge(token, max_age=300):
+        """Challenge tokenni tekshiradi va ichidagi user identifikatorini qaytaradi."""
+        payload = signing.loads(token, salt="users.2fa.login", max_age=max_age)
+        return payload["user_id"]
 
 
 class UserDataService:

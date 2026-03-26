@@ -5,24 +5,30 @@ Xavfsizlik va samaradorlik uchun optimizatsiya qilingan.
 Ishlatish: DJANGO_SETTINGS_MODULE=config.settings.production
 """
 import os
+from django.core.exceptions import ImproperlyConfigured
 from .base import *  # noqa: F401, F403
 
 # ===== XAVFSIZLIK =====
 DEBUG = False
 SECRET_KEY = os.environ['SECRET_KEY']  # Production da MAJBURIY
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '').split(',')
+if not any(ALLOWED_HOSTS):
+    raise ImproperlyConfigured('ALLOWED_HOSTS must be configured in production.')
 
 # HTTPS majburlash
-SECURE_SSL_REDIRECT = False
-SECURE_PROXY_SSL_HEADER = None #('HTTP_X_FORWARDED_PROTO', 'https')
-SESSION_COOKIE_SECURE = False
-CSRF_COOKIE_SECURE = False
-SECURE_HSTS_SECONDS = 0 #31536000  # 1 yil
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False #True
-SECURE_HSTS_PRELOAD = False #True
+SECURE_SSL_REDIRECT = True
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+SECURE_HSTS_SECONDS = 31536000
+SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+SECURE_HSTS_PRELOAD = True
 
-# CORS (Hozircha ochiq, domen ulanganda cheklaymiz)
-CORS_ALLOW_ALL_ORIGINS = True
+# CORS productionda aniq domenlar bilan cheklanishi kerak.
+CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOWED_ORIGINS = [origin for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if origin]
+if not CORS_ALLOWED_ORIGINS:
+    raise ImproperlyConfigured('CORS_ALLOWED_ORIGINS must be configured in production.')
 
 # ===== MA'LUMOTLAR BAZASI =====
 DATABASES = {
@@ -39,6 +45,8 @@ DATABASES = {
         },
     }
 }
+if not DATABASES['default']['PASSWORD']:
+    raise ImproperlyConfigured('DB_PASSWORD must be configured in production.')
 
 # ===== KESH (REDIS) =====
 CACHES = {
@@ -76,9 +84,14 @@ else:
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
+    'filters': {
+        'request_id': {
+            '()': 'apps.common.logging.RequestIDFilter',
+        },
+    },
     'formatters': {
         'verbose': {
-            'format': '{levelname} {asctime} {module} {message}',
+            'format': '{levelname} {asctime} [{request_id}] {module} {message}',
             'style': '{',
         },
     },
@@ -86,6 +99,7 @@ LOGGING = {
         'console': {
             'class': 'logging.StreamHandler',
             'formatter': 'verbose',
+            'filters': ['request_id'],
         },
     },
     'root': {

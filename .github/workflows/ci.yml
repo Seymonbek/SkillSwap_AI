@@ -112,6 +112,28 @@ jobs:
           DJANGO_SETTINGS_MODULE: config.settings.base
         run: python manage.py migrate --run-syncdb
 
+      - name: Run backend test suite
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.local
+          SECRET_KEY: 'ci-local-test-secret-key-1234567890'
+        run: python manage.py test
+
+      - name: Validate API schema
+        env:
+          SECRET_KEY: 'ci-test-secret-key-not-for-production'
+          DB_NAME: skillswap_test_db
+          DB_USER: skillswap_user
+          DB_PASSWORD: skillswap_pass
+          DB_HOST: localhost
+          DB_PORT: '5432'
+          REDIS_URL: redis://localhost:6379/2
+          GEMINI_API_KEY: 'dummy-key-for-ci'
+          STRIPE_PUBLIC_KEY: 'pk_test_dummy'
+          STRIPE_SECRET_KEY: 'sk_test_dummy'
+          STRIPE_WEBHOOK_SECRET: 'whsec_dummy'
+          DJANGO_SETTINGS_MODULE: config.settings.base
+        run: python manage.py spectacular --validate --file /tmp/schema.yml
+
   # ===== 3. DOCKER BUILD =====
   docker-build:
     name: 🐳 Docker Build Check
@@ -124,8 +146,9 @@ jobs:
         run: |
           docker build \
             --build-arg DJANGO_SETTINGS_MODULE=config.settings.production \
+            --build-arg SECRET_KEY=ci-docker-build-secret-key-1234567890 \
+            --build-arg ALLOWED_HOSTS=localhost,127.0.0.1 \
+            --build-arg CORS_ALLOWED_ORIGINS=http://localhost \
+            --build-arg DB_PASSWORD=dummy-password \
             -t skillswap-ai:${{ github.sha }} \
             .
-
-      - name: Verify image
-        run: docker images skillswap-ai:${{ github.sha }}

@@ -59,7 +59,7 @@ class DeliveryService:
                 title="📦 Yangi ish topshirildi!",
                 message=f"Frilanser {freelancer.email} ishni topshirdi. "
                         f"Tekshirib, qabul qiling yoki qayta ishlashni so'rang.",
-                notification_type='info'
+                notification_type='FREELANCE'
             )
         except Exception:
             pass  # Xabar yuborishda xato bo'lsa ham, submission saqlanadi
@@ -89,15 +89,9 @@ class DeliveryService:
         submission.status = 'APPROVED'
         submission.save(update_fields=['status'])
 
-        contract.status = 'COMPLETED'
-        contract.save(update_fields=['status'])
-
         # Escrow pulni bo'shatish
-        try:
-            from apps.payments.services import EscrowService
-            EscrowService.release_payment(contract.id)
-        except Exception:
-            pass  # Agar Escrow xatosi bo'lsa ham, status o'zgaradi
+        from apps.payments.services import EscrowService
+        EscrowService.release_payment(contract.id)
 
         # Frilanserga xabar yuborish
         try:
@@ -105,7 +99,7 @@ class DeliveryService:
                 user=contract.freelancer,
                 title="🎉 Ishingiz qabul qilindi!",
                 message=f"Mijoz {client.email} ishingizni qabul qildi. Pul hisobingizga tushdi.",
-                notification_type='success'
+                notification_type='PAYMENT'
             )
         except Exception:
             pass
@@ -146,7 +140,7 @@ class DeliveryService:
                 title="🔄 Qayta ishlash so'raldi",
                 message=f"Mijoz izoh qoldirdi: \"{feedback[:100]}...\" "
                         f"Iltimos, ishni qayta ko'rib chiqing.",
-                notification_type='warning'
+                notification_type='FREELANCE'
             )
         except Exception:
             pass

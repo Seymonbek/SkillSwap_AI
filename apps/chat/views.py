@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from .models import ChatRoom, Message
 from .serializers import ChatRoomSerializer, MessageSerializer, FileUploadSerializer
+from apps.common.pagination import StandardResultsSetPagination
 
 
 @extend_schema_view(
@@ -18,10 +19,16 @@ from .serializers import ChatRoomSerializer, MessageSerializer, FileUploadSerial
 class ChatRoomViewSet(viewsets.ModelViewSet):
     serializer_class = ChatRoomSerializer
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return ChatRoom.objects.none()
         # Faqat o'zim a'zo bo'lgan xonalar
-        return ChatRoom.objects.filter(participants=self.request.user)
+        return ChatRoom.objects.filter(participants=self.request.user).prefetch_related(
+            'participants',
+            'messages__sender',
+        ).order_by('-created_at')
 
     def perform_create(self, serializer):
         """Xona yaratilganda yaratuvchini avtomatik participants ga qo'shish"""
@@ -84,6 +91,7 @@ class MessageViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Message.objects.all()
     serializer_class = MessageSerializer
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
 
     def get_queryset(self):
         # URL dan room_id ni olib, shu xonadagi xabarlarni qaytaramiz
@@ -91,7 +99,7 @@ class MessageViewSet(viewsets.ReadOnlyModelViewSet):
         if room_id:
             # Xavfsizlik: User shu xonada bormi?
             if ChatRoom.objects.filter(id=room_id, participants=self.request.user).exists():
-                return Message.objects.filter(room_id=room_id).order_by('created_at')
+                return Message.objects.filter(room_id=room_id).select_related('sender', 'room').order_by('created_at')
         return Message.objects.none()
 
     @extend_schema(

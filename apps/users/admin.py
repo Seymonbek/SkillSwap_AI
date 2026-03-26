@@ -8,13 +8,12 @@ class UserAdmin(ModelAdmin):
     list_display = ('email', 'first_name', 'last_name', 'location', 'is_kyc_verified', 'streak_days')
     list_editable = ('is_kyc_verified',)
     search_fields = ('email', 'first_name', 'last_name', 'location')
-    # 🔥 YANGI: skills, location, availability maydonlarini ko'rsatish
     fieldsets = (
         ('Asosiy ma\'lumotlar', {
             'fields': ('email', 'first_name', 'last_name', 'avatar', 'bio')
         }),
         ('Qidiruv filtrlari', {
-            'fields': ('skills', 'location', 'availability'),
+            'fields': ('skills_offered', 'skills_wanted', 'location', 'availability'),
             'classes': ('collapse',),
         }),
         ('Reputatsiya', {

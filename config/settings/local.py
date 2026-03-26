@@ -23,6 +23,17 @@ CHANNEL_LAYERS = {
     }
 }
 
+# Lokal va test muhitida Redis talab qilinmasin.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "skillswap-local-cache",
+    }
+}
+
+CELERY_TASK_ALWAYS_EAGER = True
+CELERY_TASK_EAGER_PROPAGATES = True
+
 # Lokal da barcha originlardan ruxsat beramiz
 CORS_ALLOW_ALL_ORIGINS = True
 
@@ -31,3 +42,6 @@ EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 # Lokal da logging faylga yozilmasin
 LOGGING = {}
+
+# Local test/run muhitida WhiteNoise static root warning bermasin.
+STATIC_ROOT = '/tmp/skillswap-staticfiles'

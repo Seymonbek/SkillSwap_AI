@@ -10,8 +10,11 @@ class JobSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Job
-        fields = ['id', 'client', 'client_detail', 'title', 'description',
-                  'budget', 'deadline', 'status', 'created_at']
+        fields = [
+            'id', 'client', 'client_detail', 'title', 'description',
+            'required_skills', 'suggested_milestones', 'budget',
+            'deadline', 'status', 'is_premium', 'created_at'
+        ]
         read_only_fields = ['client', 'status', 'created_at']
 
 # Takliflar

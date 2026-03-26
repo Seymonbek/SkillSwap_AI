@@ -10,13 +10,18 @@ from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample # <--- YANGI IMPORT
 import stripe
 
-from .services import PaymentService
-from .serializers import BuyTokenSerializer, CreatePaymentIntentSerializer, ContractActionSerializer
-from ..dispute.services import EscrowService
+from .services import PaymentService, EscrowService
+from .serializers import (
+    BuyTokenSerializer, CreatePaymentIntentSerializer, ContractActionSerializer,
+    CreatePayoutRequestSerializer, PayoutRequestSerializer
+)
+from apps.common.models import AuditLog
+from .models import PayoutRequest, PaymentTransaction
 
 
 # 1. TOKEN SOTIB OLISH (TokenShop)
 class PaymentViewSet(viewsets.GenericViewSet):
+    queryset = PaymentTransaction.objects.none()
     permission_classes = [IsAuthenticated]
     serializer_class = BuyTokenSerializer
 
@@ -41,6 +46,21 @@ class PaymentViewSet(viewsets.GenericViewSet):
                 price_per_token=PRICE_PER_TOKEN
             )
 
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='Wallet',
+                target_id=str(updated_wallet.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={
+                    'event': 'buy_tokens',
+                    'token_amount': serializer.validated_data["token_amount"],
+                    'price_per_token': str(PRICE_PER_TOKEN),
+                    'request_id': getattr(request, 'request_id', None),
+                }
+            )
+
             return Response({
                 "status": "success",
                 "message": "Tokenlar muvaffaqiyatli sotib olindi",
@@ -52,6 +72,49 @@ class PaymentViewSet(viewsets.GenericViewSet):
 
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @extend_schema(
+        summary="Payout so'rovi yaratish",
+        request=CreatePayoutRequestSerializer,
+        responses={201: PayoutRequestSerializer}
+    )
+    @action(detail=False, methods=['post'], url_path='payouts')
+    def create_payout(self, request):
+        serializer = CreatePayoutRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        payout = PaymentService.create_payout_request(
+            user=request.user,
+            amount=serializer.validated_data['amount'],
+            method=serializer.validated_data['method'],
+            details=serializer.validated_data['details'],
+        )
+
+        AuditLog.objects.create(
+            actor=request.user,
+            action='SENSITIVE',
+            target_model='PayoutRequest',
+            target_id=str(payout.id),
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT'),
+            details={
+                'event': 'payout_requested',
+                'amount': str(payout.amount),
+                'method': payout.method,
+                'request_id': getattr(request, 'request_id', None),
+            }
+        )
+
+        return Response(PayoutRequestSerializer(payout).data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        summary="Mening payout so'rovlarim",
+        responses={200: PayoutRequestSerializer(many=True)}
+    )
+    @action(detail=False, methods=['get'], url_path='my-payouts')
+    def my_payouts(self, request):
+        queryset = PayoutRequest.objects.filter(user=request.user).order_by('-created_at')
+        return Response(PayoutRequestSerializer(queryset, many=True).data)
 
 
 # 2. PUL KIRITISH (Deposit)
@@ -77,6 +140,18 @@ class CreatePaymentIntentView(GenericAPIView):
                 user=request.user,
                 amount_usd=float(amount),
                 description=f"SkillSwap hisobni to'ldirish: {amount}$"
+            )
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='PaymentIntent',
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={
+                    'event': 'create_payment_intent',
+                    'amount': str(amount),
+                    'request_id': getattr(request, 'request_id', None),
+                }
             )
             return Response({"client_secret": client_secret}, status=status.HTTP_200_OK)
         except Exception as e:
@@ -125,6 +200,15 @@ class FundContractAPIView(GenericAPIView):
         try:
             # Servisni chaqiramiz (U hamma tekshiruvni o'zi qiladi: pul bormi, egasimi...)
             contract = EscrowService.fund_contract(contract_id, request.user)
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='Contract',
+                target_id=str(contract.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={'event': 'fund_contract', 'request_id': getattr(request, 'request_id', None)}
+            )
 
             return Response({
                 "success": True,
@@ -151,7 +235,16 @@ class ApproveWorkAPIView(GenericAPIView):
         contract_id = serializer.validated_data['contract_id']
 
         try:
-            contract = EscrowService.release_payment(contract_id)
+            contract = EscrowService.release_payment(contract_id, approved_by=request.user)
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='Contract',
+                target_id=str(contract.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={'event': 'approve_work', 'request_id': getattr(request, 'request_id', None)}
+            )
 
             return Response({
                 "success": True,

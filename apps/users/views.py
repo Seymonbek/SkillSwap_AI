@@ -1,30 +1,253 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, permissions, status, parsers
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from django.utils.decorators import method_decorator
-from django.views.decorators.cache import cache_page
-from django.views.decorators.vary import vary_on_cookie
 from rest_framework.exceptions import ValidationError
 from django.http import HttpResponse
+from rest_framework_simplejwt.tokens import RefreshToken
+from django.core import signing
+from django.core.cache import cache
 
 from .filters import UserFilter
 from .models import Review, SkillTest, PortfolioProject, KYC
 from .serializers import (
     ReviewSerializer, UserSerializer, TwoFactorSetupSerializer,
     TwoFactorVerifySerializer, SkillTestSerializer, PortfolioProjectSerializer,
-    KYCSerializer, KYCSubmitSerializer
+    KYCSerializer, KYCSubmitSerializer, JWTLoginSerializer,
+    TwoFactorLoginVerifySerializer, JWTTokenPairSerializer,
+    JWTTwoFactorChallengeSerializer, PublicUserSerializer, LogoutSerializer
 )
 from .services import TwoFactorService, UserDataService
 from .kyc_service import KYCVerificationService
-from apps.common.throttling import SensitiveScopeThrottle
+from apps.common.throttling import SensitiveScopeThrottle, AuthScopeThrottle
 from apps.moderation.services import FraudDetectionService
+from apps.common.models import AuditLog
+from apps.common.pagination import StandardResultsSetPagination
 
 User = get_user_model()
+SEARCH_CACHE_VERSION_KEY = 'users:search_version'
+
+
+def _write_auth_audit_log(request, action, actor=None, target_id=None, details=None):
+    AuditLog.objects.create(
+        actor=actor,
+        action=action,
+        target_model='User',
+        target_id=str(target_id) if target_id else None,
+        ip_address=request.META.get('REMOTE_ADDR'),
+        user_agent=request.META.get('HTTP_USER_AGENT'),
+        details={
+            **(details or {}),
+            'request_id': getattr(request, 'request_id', None),
+        },
+    )
+
+
+def _request_meta(request):
+    return {
+        'ip_address': request.META.get('REMOTE_ADDR'),
+        'user_agent': request.META.get('HTTP_USER_AGENT'),
+    }
+
+
+def _request_details(request, **extra):
+    return {
+        **extra,
+        'request_id': getattr(request, 'request_id', None),
+    }
+
+
+class JWTLoginView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [AuthScopeThrottle]
+
+    @extend_schema(
+        summary="JWT login (2FA qo'llab-quvvatlanadi)",
+        request=JWTLoginSerializer,
+        responses={200: JWTTokenPairSerializer, 202: JWTTwoFactorChallengeSerializer},
+        tags=['7. XAVFSIZLIK: Auth'],
+    )
+    def post(self, request):
+        serializer = JWTLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data["email"]
+        password = serializer.validated_data["password"]
+
+        user = authenticate(request=request, username=email, password=password)
+        if user is None:
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                details={'email': email, 'status': 'failed_credentials'},
+            )
+            return Response(
+                {"detail": "Email yoki parol noto'g'ri."},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+
+        if not user.is_active:
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                actor=user,
+                target_id=user.id,
+                details={'status': 'inactive_user'},
+            )
+            return Response(
+                {"detail": "Akkaunt faollashtirilmagan yoki bloklangan."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        if user.is_two_factor_enabled:
+            temp_token = TwoFactorService.generate_login_challenge(user)
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                actor=user,
+                target_id=user.id,
+                details={'status': '2fa_required'},
+            )
+            return Response({
+                "requires_2fa": True,
+                "temp_token": temp_token,
+            }, status=status.HTTP_202_ACCEPTED)
+
+        refresh = RefreshToken.for_user(user)
+        _write_auth_audit_log(
+            request,
+            action='LOGIN',
+            actor=user,
+            target_id=user.id,
+            details={'status': 'success'},
+        )
+        return Response({
+            "requires_2fa": False,
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+        })
+
+
+class JWTLoginTwoFactorVerifyView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [SensitiveScopeThrottle]
+
+    @extend_schema(
+        summary="2FA login tasdig'i va JWT olish",
+        request=TwoFactorLoginVerifySerializer,
+        responses={200: JWTTokenPairSerializer},
+        tags=['7. XAVFSIZLIK: Auth'],
+    )
+    def post(self, request):
+        serializer = TwoFactorLoginVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            user_id = TwoFactorService.resolve_login_challenge(
+                serializer.validated_data["temp_token"]
+            )
+        except signing.SignatureExpired:
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                details={'status': '2fa_expired'},
+            )
+            return Response(
+                {"detail": "2FA challenge token muddati tugagan. Qayta login qiling."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except signing.BadSignature:
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                details={'status': '2fa_bad_signature'},
+            )
+            return Response(
+                {"detail": "2FA challenge token yaroqsiz."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            user = User.objects.get(id=user_id, is_active=True)
+        except User.DoesNotExist:
+            return Response(
+                {"detail": "Foydalanuvchi topilmadi."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if not user.is_two_factor_enabled or not user.two_factor_secret:
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                actor=user,
+                target_id=user.id,
+                details={'status': '2fa_not_enabled'},
+            )
+            return Response(
+                {"detail": "Bu foydalanuvchi uchun 2FA yoqilmagan."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not TwoFactorService.verify_code(user.two_factor_secret, serializer.validated_data["code"]):
+            _write_auth_audit_log(
+                request,
+                action='LOGIN',
+                actor=user,
+                target_id=user.id,
+                details={'status': '2fa_invalid_code'},
+            )
+            return Response(
+                {"detail": "2FA kodi noto'g'ri."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        refresh = RefreshToken.for_user(user)
+        _write_auth_audit_log(
+            request,
+            action='LOGIN',
+            actor=user,
+            target_id=user.id,
+            details={'status': '2fa_success'},
+        )
+        return Response({
+            "refresh": str(refresh),
+            "access": str(refresh.access_token),
+        })
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [SensitiveScopeThrottle]
+
+    @extend_schema(
+        summary="Logout va refresh tokenni blacklist qilish",
+        request=LogoutSerializer,
+        responses={204: None},
+        tags=['7. XAVFSIZLIK: Auth'],
+    )
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        refresh_token = serializer.validated_data['refresh']
+        token = RefreshToken(refresh_token)
+        token.blacklist()
+
+        AuditLog.objects.create(
+            actor=request.user,
+            action='LOGOUT',
+            target_model='User',
+            target_id=str(request.user.id),
+            details=_request_details(request, event='logout'),
+            **_request_meta(request),
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MentorFreelancerViewSet(viewsets.ReadOnlyModelViewSet):
@@ -32,9 +255,10 @@ class MentorFreelancerViewSet(viewsets.ReadOnlyModelViewSet):
     Saytdagi barcha foydalanuvchilarni (Mentor/Frilanser) izlash va filtrlash uchun.
     GET /api/v1/users/search/
     """
-    queryset = User.objects.filter(is_active=True)
-    serializer_class = UserSerializer
+    queryset = User.objects.filter(is_active=True).prefetch_related('skill_tests', 'portfolio_projects').order_by('-barter_rating', '-date_joined')
+    serializer_class = PublicUserSerializer
     permission_classes = [AllowAny]  # Qidiruv hamma uchun ochiq bo'lishi kerak
+    pagination_class = StandardResultsSetPagination
 
     # Filtr dvigatellarini yoqamiz
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
@@ -43,17 +267,31 @@ class MentorFreelancerViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = UserFilter
 
     # 2. Qidiruv (Matn bo'yicha: Ism, Familiya, Bio)
-    search_fields = ['first_name', 'last_name', 'bio', 'email']
+    search_fields = ['first_name', 'last_name', 'bio']
 
     # 3. Tartiblash (Reytingi eng balandlar oldin chiqadi)
     ordering_fields = ['barter_rating', 'freelance_rating', 'streak_days', 'date_joined']
     ordering = ['-barter_rating']  # Default holatda eng zo'rlari tepada
 
-    # 🔥 KESHLASH (15 daqiqa)
-    # Qidiruv natijalari tez-tez o'zgarmaydi, shuning uchun keshlaymiz.
-    @method_decorator(cache_page(60 * 15))
     def list(self, request, *args, **kwargs):
-        return super().list(request, *args, **kwargs)
+        version = cache.get(SEARCH_CACHE_VERSION_KEY, 1)
+        params = request.query_params.urlencode()
+        cache_key = f"users:search:list:v{version}:{params}"
+        cached_payload = cache.get(cache_key)
+        if cached_payload is not None:
+            return Response(cached_payload)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            paginated = self.get_paginated_response(serializer.data)
+            cache.set(cache_key, paginated.data, 60 * 15)
+            return paginated
+
+        serializer = self.get_serializer(queryset, many=True)
+        cache.set(cache_key, serializer.data, 60 * 15)
+        return Response(serializer.data)
     
     @extend_schema(summary="Mening ma'lumotlarimni yuklash (GDPR)")
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
@@ -137,6 +375,14 @@ class TwoFactorAuthViewSet(viewsets.ViewSet):
             user.is_two_factor_enabled = True
             user.save()
             del request.session['2fa_secret_temp']
+            AuditLog.objects.create(
+                actor=user,
+                action='SENSITIVE',
+                target_model='User',
+                target_id=str(user.id),
+                details=_request_details(request, event='2fa_enabled'),
+                **_request_meta(request),
+            )
             return Response({"message": "2FA muvaffaqiyatli yoqildi!"})
         
         return Response({"error": "Kod noto'g'ri."}, status=status.HTTP_400_BAD_REQUEST)
@@ -148,6 +394,14 @@ class TwoFactorAuthViewSet(viewsets.ViewSet):
         user.is_two_factor_enabled = False
         user.two_factor_secret = None
         user.save()
+        AuditLog.objects.create(
+            actor=user,
+            action='SENSITIVE',
+            target_model='User',
+            target_id=str(user.id),
+            details=_request_details(request, event='2fa_disabled'),
+            **_request_meta(request),
+        )
         return Response({"message": "2FA o'chirildi."})
 
 

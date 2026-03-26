@@ -1,12 +1,21 @@
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient
+import pyotp
+from django.core.cache import cache
 from apps.users.models import Wallet
+from apps.users.signals import CACHE_VERSION_KEY
+from apps.common.models import AuditLog
+from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
 
 
 class UserRegistrationTest(TestCase):
     """Foydalanuvchi ro'yxatdan o'tish testlari."""
+
+    def setUp(self):
+        self.client = APIClient()
 
     def test_create_user_with_email(self):
         """Email bilan oddiy foydalanuvchi yaratish."""
@@ -34,6 +43,17 @@ class UserRegistrationTest(TestCase):
         """Email bo'lmasa xato berishi kerak."""
         with self.assertRaises(ValueError):
             User.objects.create_user(email='', password='TestPass123!')
+
+    def test_djoser_registration_endpoint_is_public(self):
+        response = self.client.post('/api/v1/auth/users/', {
+            'email': 'new-user@skillswap.ai',
+            'first_name': 'New',
+            'last_name': 'User',
+            'password': 'StrongPass123!',
+            're_password': 'StrongPass123!',
+        }, format='json')
+
+        self.assertIn(response.status_code, [201, 204])
 
 
 class UserProfileTest(TestCase):
@@ -64,3 +84,116 @@ class UserProfileTest(TestCase):
             password='TestPass123!'
         )
         self.assertEqual(str(user), 'noname@skillswap.ai')
+
+
+class JWTLoginFlowTest(TestCase):
+    """JWT login va 2FA oqimi testlari."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.password = 'TestPass123!'
+        self.user = User.objects.create_user(
+            email='login@skillswap.ai',
+            password=self.password,
+        )
+
+    def test_login_without_2fa_returns_tokens(self):
+        response = self.client.post('/api/v1/auth/jwt/create/', {
+            'email': self.user.email,
+            'password': self.password,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data['requires_2fa'])
+        self.assertIn('access', response.data)
+        self.assertIn('refresh', response.data)
+
+    def test_login_with_2fa_returns_challenge(self):
+        secret = pyotp.random_base32()
+        self.user.is_two_factor_enabled = True
+        self.user.two_factor_secret = secret
+        self.user.save(update_fields=['is_two_factor_enabled', 'two_factor_secret'])
+
+        response = self.client.post('/api/v1/auth/jwt/create/', {
+            'email': self.user.email,
+            'password': self.password,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 202)
+        self.assertTrue(response.data['requires_2fa'])
+        self.assertIn('temp_token', response.data)
+
+    def test_verify_2fa_returns_tokens(self):
+        secret = pyotp.random_base32()
+        self.user.is_two_factor_enabled = True
+        self.user.two_factor_secret = secret
+        self.user.save(update_fields=['is_two_factor_enabled', 'two_factor_secret'])
+
+        login_response = self.client.post('/api/v1/auth/jwt/create/', {
+            'email': self.user.email,
+            'password': self.password,
+        }, format='json')
+
+        code = pyotp.TOTP(secret).now()
+        verify_response = self.client.post('/api/v1/auth/jwt/2fa/verify/', {
+            'temp_token': login_response.data['temp_token'],
+            'code': code,
+        }, format='json')
+
+        self.assertEqual(verify_response.status_code, 200)
+        self.assertIn('access', verify_response.data)
+        self.assertIn('refresh', verify_response.data)
+
+
+class PublicUserSearchTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email='public-search@skillswap.ai',
+            password='PublicPass123!',
+            first_name='Public',
+            last_name='User',
+            bio='Python mentor',
+        )
+
+    def test_public_search_hides_sensitive_fields(self):
+        response = self.client.get('/api/v1/users/search/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('results', response.data)
+        self.assertNotIn('email', response.data['results'][0])
+        self.assertNotIn('is_staff', response.data['results'][0])
+
+    def test_user_save_bumps_search_cache_version(self):
+        initial_version = cache.get(CACHE_VERSION_KEY, 1)
+        self.user.first_name = 'Updated'
+        self.user.save(update_fields=['first_name'])
+        bumped_version = cache.get(CACHE_VERSION_KEY)
+
+        self.assertEqual(bumped_version, initial_version + 1)
+
+
+class LogoutFlowTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email='logout@skillswap.ai',
+            password='LogoutPass123!',
+        )
+        self.client.force_authenticate(self.user)
+
+    def test_logout_blacklists_refresh_and_writes_audit_log(self):
+        refresh = RefreshToken.for_user(self.user)
+        response = self.client.post('/api/v1/auth/logout/', {
+            'refresh': str(refresh),
+        }, format='json')
+
+        self.assertEqual(response.status_code, 204)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                actor=self.user,
+                action='LOGOUT',
+                target_model='User',
+                target_id=str(self.user.id),
+            ).exists()
+        )

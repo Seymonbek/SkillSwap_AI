@@ -12,6 +12,7 @@ from .services import BarterSessionService
 from rest_framework.exceptions import ValidationError
 from django.utils import timezone
 from apps.chat.models import ChatRoom
+from apps.notifications.services import NotificationService
 
 
 @extend_schema_view(
@@ -21,11 +22,14 @@ from apps.chat.models import ChatRoom
 class BarterSessionViewSet(viewsets.ModelViewSet):
     serializer_class = BarterSessionSerializer
     permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ['get', 'post', 'head', 'options']
 
     def get_queryset(self):
-        return BarterSession.objects.filter(
+        if getattr(self, "swagger_fake_view", False):
+            return BarterSession.objects.none()
+        return BarterSession.objects.select_related('mentor', 'student').filter(
             models.Q(student=self.request.user) | models.Q(mentor=self.request.user)
-        )
+        ).order_by('-scheduled_time')
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -35,7 +39,7 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
         total_minutes = BarterSession.objects.filter(
             models.Q(student=user) | models.Q(mentor=user),
             scheduled_time__date=today
-        ).exclude(status__in=['CANCELLED', 'REJECTED']).aggregate(
+        ).exclude(status='CANCELLED').aggregate(
             total=models.Sum('duration_minutes')
         )['total'] or 0
         
@@ -47,7 +51,15 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
             if total_minutes + duration > 120:
                 raise ValidationError("Bugungi 2 soatlik (120 daqiqa) limitingiz tugadi.")
                 
-        serializer.save(student=user)
+        session = serializer.save(student=user)
+        NotificationService.send_notification(
+            user=session.mentor,
+            title="Yangi barter so'rovi",
+            message=f"{user.get_full_name() or user.email} sizga '{session.topic}' bo'yicha barter dars so'rovi yubordi.",
+            notification_type='BARTER',
+            entity_type='barter_session',
+            entity_id=session.id,
+        )
 
     @extend_schema(summary="Darsni boshlash")
     @action(detail=True, methods=['post'])
@@ -59,7 +71,7 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
         total_minutes = BarterSession.objects.filter(
             models.Q(student=request.user) | models.Q(mentor=request.user),
             scheduled_time__date=today
-        ).exclude(id=session.id).exclude(status__in=['CANCELLED', 'REJECTED']).aggregate(
+        ).exclude(id=session.id).exclude(status='CANCELLED').aggregate(
             total=models.Sum('duration_minutes')
         )['total'] or 0
         
@@ -72,18 +84,64 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
         except ValidationError as e:
             return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
 
+    @extend_schema(summary="Sessiyani mentor tasdiqlashi")
+    @action(detail=True, methods=['post'])
+    def confirm_session(self, request, pk=None):
+        session = self.get_object()
+        try:
+            session = BarterSessionService.confirm_session(session, request.user)
+            NotificationService.send_notification(
+                user=session.student,
+                title="Barter darsi tasdiqlandi",
+                message=f"'{session.topic}' darsi mentor tomonidan tasdiqlandi.",
+                notification_type='BARTER',
+                entity_type='barter_session',
+                entity_id=session.id,
+            )
+            return Response({"message": "Sessiya tasdiqlandi.", "status": session.status})
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
+
     @extend_schema(summary="Darsni yakunlash va Tokenlarni o'tkazish")
     @action(detail=True, methods=['post'])
     def complete_session(self, request, pk=None):
         session = self.get_object()
         try:
             session = BarterSessionService.complete_session(session, request.user)
+            other_party = session.student if request.user == session.mentor else session.mentor
+            NotificationService.send_notification(
+                user=other_party,
+                title="Barter darsi yakunlandi",
+                message=f"'{session.topic}' darsi yakunlandi. O'tkazilgan token: {session.earned_tokens}.",
+                notification_type='BARTER',
+                entity_type='barter_session',
+                entity_id=session.id,
+            )
             return Response({
                 "message": "Dars muvaffaqiyatli yakunlandi. Tokenlar o'tkazildi.",
                 "duration_minutes": session.duration_minutes,
                 "earned_tokens": session.earned_tokens,
                 "status": session.status
             })
+        except ValidationError as e:
+            return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    @extend_schema(summary="Sessiyani bekor qilish")
+    @action(detail=True, methods=['post'])
+    def cancel_session(self, request, pk=None):
+        session = self.get_object()
+        try:
+            session = BarterSessionService.cancel_session(session, request.user)
+            other_party = session.student if request.user == session.mentor else session.mentor
+            NotificationService.send_notification(
+                user=other_party,
+                title="Barter darsi bekor qilindi",
+                message=f"'{session.topic}' darsi bekor qilindi.",
+                notification_type='BARTER',
+                entity_type='barter_session',
+                entity_id=session.id,
+            )
+            return Response({"message": "Sessiya bekor qilindi.", "status": session.status})
         except ValidationError as e:
             return Response({"error": str(e.detail[0] if hasattr(e, 'detail') else e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -120,14 +178,26 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
     """
     serializer_class = MentorshipRequestSerializer
     permission_classes = [permissions.IsAuthenticated]
+    http_method_names = ['get', 'post', 'head', 'options']
 
     def get_queryset(self):
-        return MentorshipRequest.objects.filter(
+        if getattr(self, "swagger_fake_view", False):
+            return MentorshipRequest.objects.none()
+        return MentorshipRequest.objects.select_related('mentor', 'student', 'chat_room').filter(
             models.Q(student=self.request.user) | models.Q(mentor=self.request.user)
-        )
+        ).order_by('-created_at')
 
     @transaction.atomic
     def perform_create(self, serializer):
+        mentor = serializer.validated_data['mentor']
+        existing_request = MentorshipRequest.objects.filter(
+            mentor=mentor,
+            student=self.request.user,
+            status__in=['PENDING', 'NEGOTIATING', 'ACCEPTED']
+        ).exists()
+        if existing_request:
+            raise ValidationError("Bu mentor bilan allaqachon faol mentorlik so'rovingiz mavjud.")
+
         # 1. Taklif yaratamiz
         mentorship = serializer.save(student=self.request.user, status='NEGOTIATING')
 
@@ -138,18 +208,31 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
         # 3. Bog'laymiz
         mentorship.chat_room = chat_room
         mentorship.save()
+        NotificationService.send_notification(
+            user=mentor,
+            title="Yangi mentorlik so'rovi",
+            message=f"{self.request.user.get_full_name() or self.request.user.email} sizga mentorlik so'rovi yubordi.",
+            notification_type='BARTER',
+            entity_type='mentorship_request',
+            entity_id=mentorship.id,
+        )
 
     @extend_schema(summary="Vaqtni kelishish (Negotiate)")
     @action(detail=True, methods=['post'])
     def negotiate(self, request, pk=None):
         mentorship = self.get_object()
+        if mentorship.status not in ['NEGOTIATING', 'PENDING']:
+            return Response({"error": "Bu mentorlik so'rovida vaqtni endi kelishib bo'lmaydi."}, status=400)
+        if request.user not in [mentorship.student, mentorship.mentor]:
+            return Response({"error": "Ruxsat yo'q."}, status=403)
         new_schedule = request.data.get('schedule')  # ["Mon 10:00"]
 
         if not new_schedule:
             return Response({"error": "Yangi vaqtni kiriting."}, status=400)
 
         mentorship.proposed_schedule = new_schedule
-        mentorship.save()
+        mentorship.status = 'NEGOTIATING'
+        mentorship.save(update_fields=['proposed_schedule', 'status'])
 
         return Response({"message": "Yangi vaqt taklif qilindi. Chatda gaplashing."})
 
@@ -160,8 +243,95 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
 
         if request.user != mentorship.mentor:
             return Response({"error": "Faqat mentor qabul qila oladi."}, status=403)
+        if mentorship.status not in ['NEGOTIATING', 'PENDING']:
+            return Response({"error": "Bu mentorlik so'rovi allaqachon yakunlangan."}, status=400)
+        if not mentorship.proposed_schedule:
+            return Response({"error": "Qabul qilishdan oldin kamida bitta vaqt kelishilgan bo'lishi kerak."}, status=400)
 
         mentorship.status = 'ACCEPTED'
-        mentorship.save()
+        mentorship.save(update_fields=['status'])
+        NotificationService.send_notification(
+            user=mentorship.student,
+            title="Mentorlik qabul qilindi",
+            message="Mentor sizning mentorlik so'rovingizni qabul qildi.",
+            notification_type='BARTER',
+            entity_type='mentorship_request',
+            entity_id=mentorship.id,
+        )
 
-        return Response({"message": "Mentorlik boshlandi! Tokenlar band qilindi."})
+        return Response({
+            "message": "Mentorlik qabul qilindi.",
+            "status": mentorship.status,
+            "chat_room_id": mentorship.chat_room_id,
+            "schedule": mentorship.proposed_schedule,
+        })
+
+    @extend_schema(summary="Mentorlik so'rovini rad etish")
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        mentorship = self.get_object()
+
+        if request.user != mentorship.mentor:
+            return Response({"error": "Faqat mentor rad eta oladi."}, status=403)
+        if mentorship.status not in ['PENDING', 'NEGOTIATING']:
+            return Response({"error": "Bu mentorlik so'rovi endi rad etilmaydi."}, status=400)
+
+        mentorship.status = 'REJECTED'
+        mentorship.save(update_fields=['status'])
+        NotificationService.send_notification(
+            user=mentorship.student,
+            title="Mentorlik rad etildi",
+            message="Mentor sizning mentorlik so'rovingizni rad etdi.",
+            notification_type='BARTER',
+            entity_type='mentorship_request',
+            entity_id=mentorship.id,
+        )
+        return Response({"message": "Mentorlik so'rovi rad etildi.", "status": mentorship.status})
+
+    @extend_schema(summary="Mentorlikni yakunlash")
+    @action(detail=True, methods=['post'])
+    def complete(self, request, pk=None):
+        mentorship = self.get_object()
+
+        if request.user not in [mentorship.student, mentorship.mentor]:
+            return Response({"error": "Ruxsat yo'q."}, status=403)
+        if mentorship.status != 'ACCEPTED':
+            return Response({"error": "Faqat qabul qilingan mentorlikni yakunlash mumkin."}, status=400)
+
+        mentorship.status = 'COMPLETED'
+        mentorship.save(update_fields=['status'])
+        other_party = mentorship.student if request.user == mentorship.mentor else mentorship.mentor
+        NotificationService.send_notification(
+            user=other_party,
+            title="Mentorlik yakunlandi",
+            message="Mentorlik kelishuvi yakunlandi.",
+            notification_type='BARTER',
+            entity_type='mentorship_request',
+            entity_id=mentorship.id,
+        )
+        return Response({"message": "Mentorlik yakunlandi.", "status": mentorship.status})
+
+    @extend_schema(summary="Mentorlikni bekor qilish")
+    @action(detail=True, methods=['post'])
+    def cancel(self, request, pk=None):
+        mentorship = self.get_object()
+
+        if request.user not in [mentorship.student, mentorship.mentor]:
+            return Response({"error": "Ruxsat yo'q."}, status=403)
+        if mentorship.status in ['COMPLETED', 'REJECTED']:
+            return Response({"error": "Bu mentorlik so'rovini endi bekor qilib bo'lmaydi."}, status=400)
+        if mentorship.status == 'ACCEPTED':
+            return Response({"error": "Faol mentorlikni bekor qilish o'rniga uni yakunlang."}, status=400)
+
+        mentorship.status = 'REJECTED'
+        mentorship.save(update_fields=['status'])
+        other_party = mentorship.student if request.user == mentorship.mentor else mentorship.mentor
+        NotificationService.send_notification(
+            user=other_party,
+            title="Mentorlik bekor qilindi",
+            message="Mentorlik so'rovi bekor qilindi.",
+            notification_type='BARTER',
+            entity_type='mentorship_request',
+            entity_id=mentorship.id,
+        )
+        return Response({"message": "Mentorlik so'rovi bekor qilindi.", "status": mentorship.status})

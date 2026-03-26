@@ -10,10 +10,8 @@ class ActivityTrackingJWTAuthentication(JWTAuthentication):
         if result is not None:
             user, token = result
 
-            # 🔥 HOZIRCHA REDIS VA CELERY NI O'CHIRIB TURAMIZ (TEST UCHUN)
-            # Robotni emas, to'g'ridan-to'g'ri logikani o'zini shu soniyada ishlatamiz!
-            # E'tibor ber, ".delay" so'zi yo'q.
-            update_user_activity_and_streak(user.id)
+            # Faollikni request oqimini bloklamasdan orqa fonda yangilaymiz.
+            update_user_activity_and_streak.delay(user.id)
 
         return result
 

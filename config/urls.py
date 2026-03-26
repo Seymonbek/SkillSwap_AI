@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import RedirectView  # Shuni qo'shish kerak
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
+from apps.users.views import JWTLoginView, JWTLoginTwoFactorVerifyView, LogoutView
 
 urlpatterns = [
     # Saytga kirganda (bo'sh path) to'g'ridan-to'g'ri docs'ga yuborish
@@ -23,6 +24,9 @@ urlpatterns = [
     path('api/v1/moderation/', include('apps.moderation.urls')),
     path('api/v1/search/', include('apps.search.urls')),
     path('api/v1/common/', include('apps.common.urls')), # 🔥 YANGI: Umumiy sozlamalar
+    path('api/v1/auth/jwt/create/', JWTLoginView.as_view(), name='jwt-create'),
+    path('api/v1/auth/jwt/2fa/verify/', JWTLoginTwoFactorVerifyView.as_view(), name='jwt-2fa-verify'),
+    path('api/v1/auth/logout/', LogoutView.as_view(), name='auth-logout'),
 
     path('api/v1/auth/', include('djoser.urls')),
     path('api/v1/auth/', include('djoser.urls.jwt')),

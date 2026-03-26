@@ -6,8 +6,10 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from apps.dispute.models import Dispute
 from apps.dispute.services import DisputeResolutionService
 from apps.users.models import KYC, User
+from apps.common.models import AuditLog
 from .serializers import (
     AdminDisputeSerializer, AdminKYCSerializer, AdminUserSerializer,
+    AdminDisputeResolveSerializer, AdminKYCReviewSerializer,
     AnalyticsRevenueSerializer, AnalyticsTokenSerializer, AnalyticsPlatformStatsSerializer,
 )
 from .analytics import AnalyticsService
@@ -31,7 +33,7 @@ class AdminDisputeViewSet(viewsets.ReadOnlyModelViewSet):
         dispute = self.get_object()
         
         # Serializer orqali validatsiya qilamiz
-        serializer = self.get_serializer(data=request.data)
+        serializer = AdminDisputeResolveSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         resolution_type = serializer.validated_data.get('resolution_type')
@@ -52,6 +54,22 @@ class AdminDisputeViewSet(viewsets.ReadOnlyModelViewSet):
             if admin_comment:
                 dispute.admin_comment = admin_comment
                 dispute.save()
+
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='Dispute',
+                target_id=str(dispute.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={
+                    'event': 'dispute_resolved',
+                    'resolution_type': resolution_type,
+                    'refund_amount': str(refund_amount) if refund_amount is not None else None,
+                    'release_amount': str(release_amount) if release_amount is not None else None,
+                    'request_id': getattr(request, 'request_id', None),
+                }
+            )
 
             return Response({"message": "Nizo muvaffaqiyatli hal qilindi!"})
         except Exception as e:
@@ -74,7 +92,7 @@ class AdminKYCViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['post'])
     def review(self, request, pk=None):
         kyc = self.get_object()
-        serializer = self.get_serializer(data=request.data)
+        serializer = AdminKYCReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         action_type = serializer.validated_data.get('action')
@@ -85,6 +103,19 @@ class AdminKYCViewSet(viewsets.ReadOnlyModelViewSet):
             kyc.user.is_kyc_verified = True
             kyc.user.save()
             kyc.save()
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='KYC',
+                target_id=str(kyc.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={
+                    'event': 'kyc_approved',
+                    'user_id': str(kyc.user_id),
+                    'request_id': getattr(request, 'request_id', None),
+                }
+            )
             return Response({"message": "Foydalanuvchi tasdiqlandi!"})
         
         elif action_type == 'REJECT':
@@ -93,6 +124,19 @@ class AdminKYCViewSet(viewsets.ReadOnlyModelViewSet):
             kyc.user.is_kyc_verified = False
             kyc.user.save()
             kyc.save()
+            AuditLog.objects.create(
+                actor=request.user,
+                action='SENSITIVE',
+                target_model='KYC',
+                target_id=str(kyc.id),
+                ip_address=request.META.get('REMOTE_ADDR'),
+                user_agent=request.META.get('HTTP_USER_AGENT'),
+                details={
+                    'event': 'kyc_rejected',
+                    'user_id': str(kyc.user_id),
+                    'request_id': getattr(request, 'request_id', None),
+                }
+            )
             return Response({"message": "Hujjat rad etildi."})
 
         return Response({"error": "Noto'g'ri amal"}, status=status.HTTP_400_BAD_REQUEST)
@@ -123,6 +167,19 @@ class AdminUserViewSet(viewsets.ReadOnlyModelViewSet):
             msg = "Foydalanuvchi bloklandi."
         
         user.save()
+        AuditLog.objects.create(
+            actor=request.user,
+            action='SENSITIVE',
+            target_model='User',
+            target_id=str(user.id),
+            ip_address=request.META.get('REMOTE_ADDR'),
+            user_agent=request.META.get('HTTP_USER_AGENT'),
+            details={
+                'event': 'user_ban_toggle',
+                'is_active': user.is_active,
+                'request_id': getattr(request, 'request_id', None),
+            }
+        )
         return Response({"message": msg})
 
 

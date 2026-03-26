@@ -7,10 +7,15 @@ import stripe
 
 from apps.users.models import User, Wallet
 from apps.freelance.models import Contract, Milestone
-from .models import PaymentTransaction
+from .models import PaymentTransaction, PayoutRequest
 from apps.common.models import PlatformSettings # 🔥 YANGI: Sozlamalar
+from apps.notifications.services import NotificationService
 
 stripe.api_key = settings.STRIPE_SECRET_KEY
+
+
+def _normalize_percent(value):
+    return Decimal(str(value)) / Decimal('100')
 
 class PaymentGatewayError(APIException):
     status_code = 400
@@ -24,9 +29,46 @@ class EscrowService:
 
     @staticmethod
     @transaction.atomic
+    def fund_contract(contract_id, client):
+        """Butun shartnoma summasini escrow'ga muzlatish."""
+        contract = Contract.objects.select_for_update().select_related('job', 'client').get(id=contract_id)
+        if contract.client != client:
+            raise ValidationError("Siz faqat o'zingizning shartnomangizni moliyalashtira olasiz.")
+        if contract.status == 'COMPLETED':
+            raise ValidationError("Yakunlangan shartnomani qayta moliyalashtirib bo'lmaydi.")
+        if contract.status == 'CANCELLED':
+            raise ValidationError("Bekor qilingan shartnomani moliyalashtirib bo'lmaydi.")
+
+        wallet = Wallet.objects.select_for_update().get(user=client)
+        if wallet.usd_balance < contract.total_amount:
+            raise ValidationError("Hamyoningizda shartnomani moliyalashtirish uchun yetarli mablag' yo'q.")
+
+        wallet.usd_balance -= contract.total_amount
+        wallet.frozen_usd += contract.total_amount
+        wallet.save()
+
+        contract.status = 'ACTIVE'
+        contract.save(update_fields=['status'])
+        if contract.job.status != 'IN_PROGRESS':
+            contract.job.status = 'IN_PROGRESS'
+            contract.job.save(update_fields=['status'])
+
+        PaymentTransaction.objects.create(
+            user=client,
+            amount=contract.total_amount,
+            transaction_type='escrow_hold',
+            status='success',
+            related_contract=contract,
+            description=f"Shartnoma #{contract.id} uchun mablag' escrow'ga muzlatildi."
+        )
+
+        return contract
+
+    @staticmethod
+    @transaction.atomic
     def fund_milestone(milestone, client):
         """Mijoz bosqichni pul bilan ta'minlaydi (Pul Escrowga muzlatiladi)"""
-        if milestone.status == "PENDING":
+        if milestone.status != "PENDING":
             raise ValidationError("Bu bosqich allaqachon muzlatilgan yoki to'langan.")
         if milestone.contract.client != client:
             raise ValidationError("Siz faqat o'z loyihangizni moliyalashtira olasiz.")
@@ -40,7 +82,7 @@ class EscrowService:
         wallet.frozen_usd += milestone.amount
         wallet.save()
 
-        milestone.status = "COMPLETED"
+        milestone.status = "FUNDED"
         milestone.save()
         
         PaymentTransaction.objects.create(
@@ -80,7 +122,7 @@ class EscrowService:
         
         commission_percent = platform_settings.freelance_commission_pro if is_pro else platform_settings.freelance_commission_default
         
-        fee = milestone.amount * (commission_percent / 100)
+        fee = milestone.amount * _normalize_percent(commission_percent)
         payout = milestone.amount - fee
 
         client_wallet.frozen_usd -= milestone.amount
@@ -116,6 +158,10 @@ class EscrowService:
         client_wallet = Wallet.objects.select_for_update().get(user=contract.client)
         
         amount = contract.total_amount
+        if contract.status == 'CANCELLED':
+            raise ValidationError("Bu shartnoma allaqachon bekor qilingan.")
+        if client_wallet.frozen_usd < amount:
+            raise ValidationError("Qaytarish uchun escrow hisobida yetarli mablag' topilmadi.")
         
         client_wallet.frozen_usd -= amount
         client_wallet.usd_balance += amount
@@ -123,6 +169,9 @@ class EscrowService:
 
         contract.status = 'CANCELLED'
         contract.save()
+        if contract.job.status != 'CANCELLED':
+            contract.job.status = 'CANCELLED'
+            contract.job.save(update_fields=['status'])
 
         PaymentTransaction.objects.create(
             user=contract.client,
@@ -137,18 +186,27 @@ class EscrowService:
         
     @staticmethod
     @transaction.atomic
-    def release_payment(contract_id: int):
+    def release_payment(contract_id: int, approved_by=None):
         contract = Contract.objects.select_for_update().get(id=contract_id)
+        if approved_by is not None and contract.client != approved_by:
+            raise ValidationError("Siz faqat o'zingizning shartnomangiz bo'yicha to'lovni tasdiqlay olasiz.")
+        if contract.status == 'COMPLETED':
+            raise ValidationError("Bu shartnoma bo'yicha to'lov allaqachon yakunlangan.")
+        if contract.status == 'CANCELLED':
+            raise ValidationError("Bekor qilingan shartnoma bo'yicha to'lovni chiqarib bo'lmaydi.")
+
         client_wallet = Wallet.objects.select_for_update().get(user=contract.client)
         freelancer_wallet = Wallet.objects.select_for_update().get(user=contract.freelancer)
 
         amount = contract.total_amount
+        if client_wallet.frozen_usd < amount:
+            raise ValidationError("Escrow hisobida yetarli muzlatilgan mablag' topilmadi.")
         
         # 🔥 DINAMIK KOMISSIYA
         settings = PlatformSettings.load()
         commission_percent = settings.freelance_commission_default # Dispute holatida default olamiz
         
-        fee = amount * (commission_percent / 100)
+        fee = amount * _normalize_percent(commission_percent)
         payout = amount - fee
 
         client_wallet.frozen_usd -= amount
@@ -159,6 +217,9 @@ class EscrowService:
 
         contract.status = 'COMPLETED'
         contract.save()
+        if contract.job.status != 'COMPLETED':
+            contract.job.status = 'COMPLETED'
+            contract.job.save(update_fields=['status'])
 
         PaymentTransaction.objects.create(
             user=contract.freelancer,
@@ -260,3 +321,35 @@ class PaymentService:
             pass
 
         return transaction_obj
+
+    @staticmethod
+    @transaction.atomic
+    def create_payout_request(user: User, amount, method: str, details: dict):
+        amount = Decimal(str(amount))
+        wallet = Wallet.objects.select_for_update().get(user=user)
+
+        if wallet.usd_balance < amount:
+            raise ValidationError("Payout so'rovi uchun balans yetarli emas.")
+
+        wallet.usd_balance -= amount
+        wallet.save()
+
+        payout = PayoutRequest.objects.create(
+            user=user,
+            amount=amount,
+            method=method,
+            details=details,
+            status='PENDING',
+        )
+
+        NotificationService.send_notification(
+            user=user,
+            title="Payout so'rovi yaratildi",
+            message=f"${amount} miqdoridagi payout so'rovingiz qabul qilindi.",
+            notification_type='PAYMENT',
+            action_url='/wallet/payouts',
+            entity_type='payout_request',
+            entity_id=payout.id,
+        )
+
+        return payout
