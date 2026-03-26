@@ -16,7 +16,9 @@ if not any(ALLOWED_HOSTS):
     raise ImproperlyConfigured('ALLOWED_HOSTS must be configured in production.')
 
 # HTTPS majburlash
-SECURE_SSL_REDIRECT = True
+# Agar to'g'ridan-to'g'ri EC2_IP:8000 orqali ishlatilsa, HTTP -> HTTPS redirect
+# ilovani ocholmay qoladi. Reverse proxy/SSL bo'lmaguncha False bo'lib turadi.
+SECURE_SSL_REDIRECT = False
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
