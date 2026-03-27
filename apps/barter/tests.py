@@ -224,6 +224,32 @@ class MentorshipApiFlowTest(TestCase):
         mentorship.refresh_from_db()
         self.assertEqual(mentorship.status, 'ACCEPTED')
 
+    def test_mentorship_accept_can_use_proposed_schedule_payload(self):
+        create_response = self.student_api.post('/api/v1/barter/mentorship/', {
+            'mentor': str(self.mentor.id),
+            'message': 'Schedule payload bilan accept flow test.',
+            'duration_months': 2,
+        }, format='json')
+        self.assertEqual(create_response.status_code, 201)
+
+        mentorship_id = create_response.data['id']
+        negotiate_response = self.mentor_api.post(
+            f'/api/v1/barter/mentorship/{mentorship_id}/negotiate/',
+            {'proposed_schedule': ['2026-03-28T16:00:00+05:00']},
+            format='json',
+        )
+        self.assertEqual(negotiate_response.status_code, 200)
+
+        accept_response = self.mentor_api.post(
+            f'/api/v1/barter/mentorship/{mentorship_id}/accept/',
+            {'proposed_schedule': ['2026-03-28T16:00:00+05:00']},
+            format='json',
+        )
+        self.assertEqual(accept_response.status_code, 200)
+        mentorship = MentorshipRequest.objects.get(id=mentorship_id)
+        self.assertEqual(mentorship.status, 'ACCEPTED')
+        self.assertEqual(mentorship.proposed_schedule, ['2026-03-28T16:00:00+05:00'])
+
     def test_duplicate_active_mentorship_request_is_blocked(self):
         payload = {
             'mentor': str(self.mentor.id),
@@ -315,3 +341,33 @@ class BarterDisputeFlowTest(TestCase):
             'reason': 'Bu sessiya hali tugamagan bo‘lsa ham nizo ochishga urinish.',
         }, format='json')
         self.assertEqual(response.status_code, 400)
+
+
+class BarterSessionCompletionSafetyTest(TestCase):
+    def setUp(self):
+        self.student = User.objects.create_user(
+            email='student-complete-safety@skillswap.ai',
+            password='TestPass123!',
+        )
+        self.mentor = User.objects.create_user(
+            email='mentor-complete-safety@skillswap.ai',
+            password='TestPass123!',
+        )
+        self.student.wallet.time_tokens = Decimal('0.00')
+        self.student.wallet.save(update_fields=['time_tokens'])
+        self.session = BarterSession.objects.create(
+            student=self.student,
+            mentor=self.mentor,
+            topic='Rollback safety session',
+            scheduled_time=timezone.now() - timezone.timedelta(hours=1),
+            status='IN_PROGRESS',
+            started_at=timezone.now() - timezone.timedelta(minutes=10),
+        )
+
+    def test_complete_session_does_not_persist_completed_state_on_token_failure(self):
+        with self.assertRaises(ValidationError):
+            BarterSessionService.complete_session(self.session, self.student)
+
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.status, 'IN_PROGRESS')
+        self.assertIsNone(self.session.ended_at)

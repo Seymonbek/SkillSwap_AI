@@ -92,6 +92,21 @@ class BarterSessionService:
         # Token miqdorini belgilaymiz (1 daqiqa = 1 token)
         tokens_to_transfer = minutes
 
+        # Tokenlarni o'tkazishdan oldin balansni tekshiramiz
+        if tokens_to_transfer > 0:
+            wallet_ids = sorted([session.mentor.wallet.id, session.student.wallet.id])
+            locked_wallets = list(
+                session.mentor.wallet.__class__.objects.filter(id__in=wallet_ids).select_for_update()
+            )
+
+            mentor_wallet = next(w for w in locked_wallets if w.id == session.mentor.wallet.id)
+            student_wallet = next(w for w in locked_wallets if w.id == session.student.wallet.id)
+
+            if student_wallet.time_tokens < Decimal(tokens_to_transfer):
+                raise ValidationError(
+                    f"Talabada yetarli Time Token yo'q. Dars {minutes} daqiqa davom etdi, {tokens_to_transfer} token kerak."
+                )
+
         session.duration_minutes = minutes
         session.earned_tokens = tokens_to_transfer
         session.token_cost = Decimal(tokens_to_transfer)
@@ -101,17 +116,6 @@ class BarterSessionService:
 
         # Tokenlarni o'tkazish
         if tokens_to_transfer > 0:
-            # Deadlock oldini olish uchun hamyon ID larini tartiblaymiz
-            wallet_ids = sorted([session.mentor.wallet.id, session.student.wallet.id])
-            locked_wallets = session.mentor.wallet.__class__.objects.filter(id__in=wallet_ids).select_for_update()
-
-            mentor_wallet = [w for w in locked_wallets if w.id == session.mentor.wallet.id][0]
-            student_wallet = [w for w in locked_wallets if w.id == session.student.wallet.id][0]
-
-            # Talabada yetarli token bormi? (Sotib oladi yoki o'zi dars o'tib ishlagan bo'ladi)
-            if student_wallet.time_tokens < tokens_to_transfer:
-                raise ValidationError(f"Talabada yetarli Time Token yo'q. Dars {minutes} daqiqa davom etdi, {tokens_to_transfer} token kerak.")
-
             student_wallet.time_tokens -= tokens_to_transfer
             mentor_wallet.time_tokens += tokens_to_transfer
 

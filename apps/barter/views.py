@@ -14,6 +14,24 @@ from django.utils import timezone
 from apps.chat.models import ChatRoom
 from apps.notifications.services import NotificationService
 
+def _normalize_schedule_input(raw_schedule):
+    if raw_schedule is None:
+        return []
+    if isinstance(raw_schedule, str):
+        raw_schedule = [raw_schedule]
+    if not isinstance(raw_schedule, list):
+        return []
+
+    normalized = []
+    for item in raw_schedule:
+        if isinstance(item, dict):
+            value = item.get('start') or item.get('time') or item.get('value')
+        else:
+            value = item
+        if value:
+            normalized.append(str(value).strip())
+    return [item for item in normalized if item]
+
 
 @extend_schema_view(
     list=extend_schema(tags=['3. BARTER: Darslar (Sessions)']),
@@ -225,7 +243,9 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
             return Response({"error": "Bu mentorlik so'rovida vaqtni endi kelishib bo'lmaydi."}, status=400)
         if request.user not in [mentorship.student, mentorship.mentor]:
             return Response({"error": "Ruxsat yo'q."}, status=403)
-        new_schedule = request.data.get('schedule')  # ["Mon 10:00"]
+        new_schedule = _normalize_schedule_input(
+            request.data.get('schedule', request.data.get('proposed_schedule'))
+        )
 
         if not new_schedule:
             return Response({"error": "Yangi vaqtni kiriting."}, status=400)
@@ -245,11 +265,16 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
             return Response({"error": "Faqat mentor qabul qila oladi."}, status=403)
         if mentorship.status not in ['NEGOTIATING', 'PENDING']:
             return Response({"error": "Bu mentorlik so'rovi allaqachon yakunlangan."}, status=400)
-        if not mentorship.proposed_schedule:
+        proposed_schedule = mentorship.proposed_schedule or _normalize_schedule_input(
+            request.data.get('schedule', request.data.get('proposed_schedule'))
+        )
+        if not proposed_schedule:
             return Response({"error": "Qabul qilishdan oldin kamida bitta vaqt kelishilgan bo'lishi kerak."}, status=400)
 
+        if mentorship.proposed_schedule != proposed_schedule:
+            mentorship.proposed_schedule = proposed_schedule
         mentorship.status = 'ACCEPTED'
-        mentorship.save(update_fields=['status'])
+        mentorship.save(update_fields=['status', 'proposed_schedule'])
         NotificationService.send_notification(
             user=mentorship.student,
             title="Mentorlik qabul qilindi",
