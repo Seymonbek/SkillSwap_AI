@@ -222,13 +222,12 @@ class CallConsumer(AsyncWebsocketConsumer):
     async def _handle_call_end(self, data):
         """Qo'ng'iroqni tugatish."""
         call_id = data.get('call_id') or getattr(self, 'current_call_id', None)
-        if not call_id:
-            return
 
         if self.ringing_task and not self.ringing_task.done():
             self.ringing_task.cancel()
 
-        await self.update_call_status(call_id, 'ENDED', set_ended=True)
+        if call_id:
+            await self.update_call_status(call_id, 'ENDED', set_ended=True)
 
         await self.channel_layer.group_send(
             self.call_group,
