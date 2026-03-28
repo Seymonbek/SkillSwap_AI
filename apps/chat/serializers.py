@@ -9,15 +9,36 @@ User = get_user_model()
 
 class MessageSerializer(serializers.ModelSerializer):
     sender_detail = PublicUserSerializer(source='sender', read_only=True)
+    file_name = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
         fields = [
             'id', 'room', 'sender', 'sender_detail',
-            'content', 'message_type', 'file',
+            'content', 'message_type', 'file', 'file_name',
             'is_read', 'read_at', 'created_at'
         ]
-        read_only_fields = ['sender', 'is_read', 'read_at']
+        read_only_fields = ['sender', 'is_read', 'read_at', 'file_name']
+
+    def validate_room(self, value):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            if not value.participants.filter(id=request.user.id).exists():
+                raise serializers.ValidationError("Siz bu xonaga a'zo emassiz.")
+        return value
+
+    def validate(self, attrs):
+        if not attrs.get('content', '').strip() and not attrs.get('file'):
+            raise serializers.ValidationError({
+                'content': "Bo'sh xabar yuborib bo'lmaydi."
+            })
+        return attrs
+
+    @extend_schema_field(serializers.CharField(allow_null=True))
+    def get_file_name(self, obj):
+        if obj.file:
+            return obj.file.name.split('/')[-1]
+        return None
 
 
 class ChatRoomSerializer(serializers.ModelSerializer):
@@ -114,7 +135,7 @@ class ChatRoomSerializer(serializers.ModelSerializer):
     def get_last_message(self, obj):
         last_msg = obj.messages.last()
         if last_msg:
-            return MessageSerializer(last_msg).data
+            return MessageSerializer(last_msg, context=self.context).data
         return None
 
     @extend_schema_field(serializers.IntegerField)
@@ -135,6 +156,6 @@ class ChatRoomSerializer(serializers.ModelSerializer):
 
 class FileUploadSerializer(serializers.Serializer):
     """Chat xonasiga fayl yuklash uchun"""
-    room_id = serializers.UUIDField()
+    room_id = serializers.UUIDField(required=False)
     file = serializers.FileField()
     message_type = serializers.ChoiceField(choices=['IMAGE', 'FILE', 'AUDIO'], default='FILE')

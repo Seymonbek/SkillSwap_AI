@@ -97,6 +97,40 @@ class ChatAccessTest(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(response.data['participants']), 2)
 
+    def test_can_create_direct_room_with_target_user_id_alias(self):
+        response = self.client_api.post('/api/v1/chat/rooms/', {
+            'target_user_id': self.other.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.data['participants']), 2)
+
+    def test_can_send_message_via_rest_endpoint(self):
+        response = self.client_api.post('/api/v1/chat/messages/', {
+            'room': str(self.room.id),
+            'content': 'REST orqali salom',
+            'message_type': 'TEXT',
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['content'], 'REST orqali salom')
+        self.assertEqual(response.data['sender'], self.user.id)
+        self.assertEqual(str(response.data['room']), str(self.room.id))
+
+    def test_room_messages_list_only_returns_member_messages(self):
+        response = self.client_api.get(f'/api/v1/chat/messages/?room_id={self.room.id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('results', response.data)
+        self.assertEqual(len(response.data['results']), 1)
+
+    def test_mark_read_returns_updated_message_ids(self):
+        unread = Message.objects.create(room=self.room, sender=self.other, content='Unread again')
+        response = self.client_api.post(f'/api/v1/chat/messages/mark-read/?room_id={self.room.id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(str(unread.id), response.data['updated_message_ids'])
+
     def test_call_action_url_includes_barter_session_when_room_is_linked(self):
         room = ChatRoom.objects.create(
             name='Barter session room',

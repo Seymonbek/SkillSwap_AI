@@ -85,23 +85,40 @@ class ChatConsumer(AsyncWebsocketConsumer):
         - {"type": "typing", "is_typing": true}
         - {"type": "read", "message_id": "uuid"}
         """
-        data = json.loads(text_data)
+        try:
+            data = json.loads(text_data)
+        except json.JSONDecodeError:
+            await self.send(text_data=json.dumps({
+                'type': 'error',
+                'message': "Yaroqsiz JSON format."
+            }))
+            return
+
         msg_type = data.get('type', 'message')
 
         if msg_type == 'message':
             await self._handle_message(data)
         elif msg_type == 'typing':
             await self._handle_typing(data)
-        elif msg_type == 'read':
+        elif msg_type in ('read', 'read_receipt'):
             await self._handle_read(data)
 
     # =============================================
     # XABAR YUBORISH
     # =============================================
     async def _handle_message(self, data):
-        message_content = data.get("message", "")
+        message_content = data.get("message")
+        if message_content in (None, ''):
+            message_content = data.get("content", "")
         message_type = data.get("message_type", "TEXT")
         file_url = data.get("file_url", None)
+
+        if not message_content and not file_url:
+            await self.send(text_data=json.dumps({
+                'type': 'error',
+                'message': "Bo'sh xabar yuborib bo'lmaydi."
+            }))
+            return
 
         # Xabarni bazaga saqlash
         new_msg = await self.save_message(
@@ -114,12 +131,21 @@ class ChatConsumer(AsyncWebsocketConsumer):
             {
                 'type': 'chat_message',
                 'message_id': str(new_msg.id),
+                'room_id': str(new_msg.room_id),
                 'message': message_content,
+                'content': new_msg.content,
                 'message_type': message_type,
                 'file_url': file_url,
+                'file_name': new_msg.file.name.split('/')[-1] if new_msg.file else None,
                 'sender_email': self.user.email,
                 'sender_id': self.user.id,
-                'created_at': str(new_msg.created_at)
+                'sender_detail': {
+                    'id': self.user.id,
+                    'first_name': self.user.first_name,
+                    'last_name': self.user.last_name,
+                    'avatar_url': self.user.avatar.url if getattr(self.user, 'avatar', None) else None,
+                },
+                'created_at': new_msg.created_at.isoformat()
             }
         )
 
@@ -166,11 +192,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
         await self.send(text_data=json.dumps({
             'type': 'message',
             'message_id': event['message_id'],
+            'room_id': event.get('room_id'),
             'message': event['message'],
+            'content': event.get('content', event['message']),
             'message_type': event['message_type'],
             'file_url': event.get('file_url'),
+            'file_name': event.get('file_name'),
             'sender_email': event['sender_email'],
             'sender_id': event['sender_id'],
+            'sender_detail': event.get('sender_detail'),
             'created_at': event['created_at']
         }))
 
@@ -199,7 +229,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
         """Read receipt ni Frontendga yuborish"""
         if event['reader_id'] != self.user.id:
             await self.send(text_data=json.dumps({
-                'type': 'read',
+                'type': 'read_receipt',
                 'message_id': event['message_id'],
                 'reader_id': event['reader_id'],
                 'reader_email': event['reader_email'],
