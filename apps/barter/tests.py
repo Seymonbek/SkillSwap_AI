@@ -164,6 +164,41 @@ class BarterSessionApiFlowTest(TestCase):
         self.assertEqual(cancel_response.status_code, 200)
         self.assertEqual(cancel_response.data['status'], 'CANCELLED')
 
+    def test_confirmed_session_can_start_without_payload(self):
+        create_response = self.client_api.post('/api/v1/barter/sessions/', self.session_payload, format='json')
+        self.assertEqual(create_response.status_code, 201)
+        session_id = create_response.data['id']
+
+        mentor_api = APIClient()
+        mentor_api.force_authenticate(self.mentor)
+        confirm_response = mentor_api.post(f'/api/v1/barter/sessions/{session_id}/confirm_session/')
+        self.assertEqual(confirm_response.status_code, 200)
+
+        session = BarterSession.objects.get(id=session_id)
+        session.scheduled_time = timezone.now() + timezone.timedelta(minutes=10)
+        session.save(update_fields=['scheduled_time'])
+
+        start_response = self.client_api.post(f'/api/v1/barter/sessions/{session_id}/start_session/', {}, format='json')
+        self.assertEqual(start_response.status_code, 200)
+
+        session.refresh_from_db()
+        self.assertEqual(session.status, 'IN_PROGRESS')
+        self.assertIsNotNone(session.started_at)
+
+    def test_confirmed_session_cannot_start_too_early(self):
+        create_response = self.client_api.post('/api/v1/barter/sessions/', self.session_payload, format='json')
+        self.assertEqual(create_response.status_code, 201)
+        session_id = create_response.data['id']
+
+        mentor_api = APIClient()
+        mentor_api.force_authenticate(self.mentor)
+        confirm_response = mentor_api.post(f'/api/v1/barter/sessions/{session_id}/confirm_session/')
+        self.assertEqual(confirm_response.status_code, 200)
+
+        start_response = self.client_api.post(f'/api/v1/barter/sessions/{session_id}/start_session/', {}, format='json')
+        self.assertEqual(start_response.status_code, 400)
+        self.assertIn("erta", str(start_response.data['error']).lower())
+
     def test_cannot_create_session_with_self_as_mentor(self):
         self.client_api.force_authenticate(self.student)
         response = self.client_api.post('/api/v1/barter/sessions/', {
