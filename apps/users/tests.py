@@ -1,6 +1,11 @@
+import base64
+import shutil
+import tempfile
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
+from django.test.utils import override_settings
 from rest_framework.test import APIClient
 import pyotp
 from django.core.cache import cache
@@ -283,3 +288,31 @@ class TwoFactorApiTest(TestCase):
         self.assertIn('qr_code_url', response.data)
         self.assertIn('secret', response.data)
         self.assertTrue(response.data['qr_code'].startswith('otpauth://'))
+
+
+class MediaServingTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.temp_media_root = tempfile.mkdtemp(prefix='skillswap-media-test-')
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_media_root, ignore_errors=True)
+
+    @override_settings(USE_S3=False)
+    def test_uploaded_avatar_is_served_from_media_url(self):
+        png_bytes = base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wn0K1sAAAAASUVORK5CYII='
+        )
+        avatar = SimpleUploadedFile('avatar.png', png_bytes, content_type='image/png')
+
+        with override_settings(MEDIA_ROOT=self.temp_media_root):
+            user = User.objects.create_user(
+                email='avatar-media@skillswap.ai',
+                password='AvatarPass123!',
+                avatar=avatar,
+            )
+
+            response = self.client.get(user.avatar.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), png_bytes)

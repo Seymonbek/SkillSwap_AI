@@ -1,8 +1,18 @@
+from django.conf import settings
 from django.contrib import admin
+from django.http import Http404
+from django.views.static import serve
 from django.urls import path, include
+from django.urls import re_path
 from django.views.generic import RedirectView  # Shuni qo'shish kerak
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 from apps.users.views import JWTLoginView, JWTLoginTwoFactorVerifyView, LogoutView
+
+
+def media_serve(request, path):
+    if getattr(settings, 'USE_S3', False):
+        raise Http404()
+    return serve(request, path, document_root=settings.MEDIA_ROOT)
 
 urlpatterns = [
     # Saytga kirganda (bo'sh path) to'g'ridan-to'g'ri docs'ga yuborish
@@ -30,4 +40,8 @@ urlpatterns = [
 
     path('api/v1/auth/', include('djoser.urls')),
     path('api/v1/auth/', include('djoser.urls.jwt')),
+]
+
+urlpatterns += [
+    re_path(r'^media/(?P<path>.*)$', media_serve),
 ]
