@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 import pyotp
 from django.core.cache import cache
-from apps.users.models import Wallet
+from apps.users.models import Wallet, Review
 from apps.users.signals import CACHE_VERSION_KEY
 from apps.common.models import AuditLog
 from apps.barter.models import BarterSession
@@ -165,6 +165,7 @@ class PublicUserSearchTest(TestCase):
         self.assertIn('results', response.data)
         self.assertNotIn('email', response.data['results'][0])
         self.assertNotIn('is_staff', response.data['results'][0])
+        self.assertIn('date_joined', response.data['results'][0])
 
     def test_user_save_bumps_search_cache_version(self):
         initial_version = cache.get(CACHE_VERSION_KEY, 1)
@@ -236,3 +237,49 @@ class ReviewApiFlowTest(TestCase):
         }, format='json')
 
         self.assertEqual(response.status_code, 201)
+
+    def test_review_list_supports_receiver_filter(self):
+        other_receiver = User.objects.create_user(
+            email='other-receiver@skillswap.ai',
+            password='ReviewPass123!',
+        )
+        Review.objects.create(
+            reviewer=self.reviewer,
+            receiver=self.receiver,
+            review_type='BARTER',
+            rating=5,
+            comment='Kerakli sharh',
+        )
+        Review.objects.create(
+            reviewer=self.reviewer,
+            receiver=other_receiver,
+            review_type='FREELANCE',
+            rating=3,
+            comment='Boshqa sharh',
+        )
+
+        self.client.force_authenticate(user=None)
+        response = self.client.get(f'/api/v1/users/reviews/?receiver={self.receiver.id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['receiver'], self.receiver.id)
+
+
+class TwoFactorApiTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(
+            email='2fa@skillswap.ai',
+            password='TwoFactorPass123!',
+        )
+        self.client.force_authenticate(self.user)
+
+    def test_setup_response_contains_frontend_friendly_fields(self):
+        response = self.client.post('/api/v1/users/2fa/enable_2fa_setup/', {}, format='json')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('qr_code', response.data)
+        self.assertIn('qr_code_url', response.data)
+        self.assertIn('secret', response.data)
+        self.assertTrue(response.data['qr_code'].startswith('otpauth://'))

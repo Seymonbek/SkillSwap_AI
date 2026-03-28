@@ -318,9 +318,13 @@ class ReviewViewSet(viewsets.ModelViewSet):
     """
     serializer_class = ReviewSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    filter_backends = [DjangoFilterBackend, OrderingFilter]
+    filterset_fields = ['receiver', 'reviewer', 'review_type', 'session', 'contract']
+    ordering_fields = ['created_at', 'rating']
+    ordering = ['-created_at']
 
     def get_queryset(self):
-        return Review.objects.all()
+        return Review.objects.select_related('reviewer', 'receiver').all()
 
     def perform_create(self, serializer):
         reviewer = self.request.user
@@ -362,7 +366,11 @@ class TwoFactorAuthViewSet(viewsets.ViewSet):
         request.session['2fa_secret_temp'] = secret
         
         qr_url = TwoFactorService.get_provisioning_uri(user, secret)
-        return Response({'qr_code_url': qr_url})
+        return Response({
+            'qr_code': qr_url,
+            'qr_code_url': qr_url,
+            'secret': secret,
+        })
 
     @extend_schema(summary="2. QR kodni skanerlab, kodni tasdiqlash", request=TwoFactorVerifySerializer)
     @action(detail=False, methods=['post'])
@@ -390,7 +398,10 @@ class TwoFactorAuthViewSet(viewsets.ViewSet):
                 details=_request_details(request, event='2fa_enabled'),
                 **_request_meta(request),
             )
-            return Response({"message": "2FA muvaffaqiyatli yoqildi!"})
+            return Response({
+                "message": "2FA muvaffaqiyatli yoqildi!",
+                "is_two_factor_enabled": True,
+            })
         
         return Response({"error": "Kod noto'g'ri."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -409,7 +420,10 @@ class TwoFactorAuthViewSet(viewsets.ViewSet):
             details=_request_details(request, event='2fa_disabled'),
             **_request_meta(request),
         )
-        return Response({"message": "2FA o'chirildi."})
+        return Response({
+            "message": "2FA o'chirildi.",
+            "is_two_factor_enabled": False,
+        })
 
 
 @extend_schema_view(

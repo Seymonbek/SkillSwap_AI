@@ -63,6 +63,7 @@ class PublicUserSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'first_name', 'last_name', 'avatar', 'avatar_url', 'bio',
             'barter_rating', 'freelance_rating', 'streak_days',
+            'date_joined',
             'is_kyc_verified', 'skills_offered', 'skills_wanted',
             'location', 'availability', 'skill_tests', 'portfolio_projects'
         )
@@ -80,6 +81,7 @@ class UserSerializer(DjoserUserSerializer):
     """Foydalanuvchi ma'lumotlarini ko'rsatish uchun serializer"""
     skill_tests = SkillTestSerializer(many=True, read_only=True)
     portfolio_projects = PortfolioProjectSerializer(many=True, read_only=True)
+    wallet_summary = serializers.SerializerMethodField()
     
     # 🔥 YANGI: Avatar URL (to'liq URL qaytarish uchun)
     avatar_url = serializers.SerializerMethodField()
@@ -90,16 +92,16 @@ class UserSerializer(DjoserUserSerializer):
         fields = (
             'id', 'email', 'first_name', 'last_name', 'avatar', 'avatar_url', 'bio',
             'barter_rating', 'freelance_rating',
-            'streak_days', 'last_activity',
+            'streak_days', 'date_joined', 'last_activity',
             'is_kyc_verified', 'is_two_factor_enabled', 'is_staff',
             # 🔥 QIDIRUV FILTRLARI UCHUN MAYDONLAR
             'skills_offered', 'skills_wanted', 'location', 'availability',
-            'skill_tests', 'portfolio_projects'
+            'skill_tests', 'portfolio_projects', 'wallet_summary'
         )
         # Faqat o'qish uchun mo'ljallangan maydonlar
         read_only_fields = (
             'email', 'barter_rating', 'freelance_rating',
-            'streak_days', 'last_activity',
+            'streak_days', 'date_joined', 'last_activity',
         )
         
     @extend_schema_field(serializers.URLField(allow_null=True))
@@ -109,6 +111,18 @@ class UserSerializer(DjoserUserSerializer):
             if request:
                 return request.build_absolute_uri(obj.avatar.url)
         return None
+
+    @extend_schema_field(serializers.JSONField())
+    def get_wallet_summary(self, obj):
+        wallet = getattr(obj, 'wallet', None)
+        if wallet is None:
+            return None
+        return {
+            'time_tokens': str(wallet.time_tokens),
+            'usd_balance': str(wallet.usd_balance),
+            'frozen_usd': str(wallet.frozen_usd),
+            'frozen_tokens': str(wallet.frozen_tokens),
+        }
 
 
 class ReviewSerializer(serializers.ModelSerializer):
