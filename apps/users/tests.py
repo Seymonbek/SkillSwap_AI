@@ -1,11 +1,13 @@
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework.test import APIClient
 import pyotp
 from django.core.cache import cache
 from apps.users.models import Wallet
 from apps.users.signals import CACHE_VERSION_KEY
 from apps.common.models import AuditLog
+from apps.barter.models import BarterSession
 from rest_framework_simplejwt.tokens import RefreshToken
 
 User = get_user_model()
@@ -197,3 +199,40 @@ class LogoutFlowTest(TestCase):
                 target_id=str(self.user.id),
             ).exists()
         )
+
+
+class ReviewApiFlowTest(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.reviewer = User.objects.create_user(
+            email='reviewer@skillswap.ai',
+            password='ReviewPass123!',
+        )
+        self.receiver = User.objects.create_user(
+            email='receiver@skillswap.ai',
+            password='ReviewPass123!',
+        )
+        self.client.force_authenticate(self.reviewer)
+
+    def test_completed_barter_session_review_is_allowed_even_with_shared_ip_history(self):
+        AuditLog.objects.create(actor=self.reviewer, action='LOGIN', ip_address='172.16.1.1')
+        AuditLog.objects.create(actor=self.receiver, action='LOGIN', ip_address='172.16.1.1')
+        session = BarterSession.objects.create(
+            student=self.reviewer,
+            mentor=self.receiver,
+            topic='Completed barter review context',
+            scheduled_time=timezone.now() - timezone.timedelta(hours=1),
+            status='COMPLETED',
+            started_at=timezone.now() - timezone.timedelta(hours=2),
+            ended_at=timezone.now() - timezone.timedelta(hours=1, minutes=15),
+        )
+
+        response = self.client.post('/api/v1/users/reviews/', {
+            'receiver': self.receiver.id,
+            'review_type': 'BARTER',
+            'rating': 5,
+            'comment': 'Halol barter darsi',
+            'session': str(session.id),
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)

@@ -13,16 +13,39 @@ class FraudDetectionService:
     """
 
     @staticmethod
-    def check_collusion(user1, user2):
+    def _has_verified_review_context(user1, user2, session=None, contract=None):
+        participant_ids = {user1.id, user2.id}
+
+        if session is not None:
+            session_participants = {session.mentor_id, session.student_id}
+            if session.status == 'COMPLETED' and session_participants == participant_ids:
+                return True
+
+        if contract is not None:
+            contract_participants = {contract.client_id, contract.freelancer_id}
+            if contract.status == 'COMPLETED' and contract_participants == participant_ids:
+                return True
+
+        return False
+
+    @staticmethod
+    def check_collusion(user1, user2, *, session=None, contract=None):
         """
         Ikki foydalanuvchi o'rtasida til biriktirish (Collusion) borligini tekshiradi.
         """
+        has_verified_context = FraudDetectionService._has_verified_review_context(
+            user1,
+            user2,
+            session=session,
+            contract=contract,
+        )
+
         # 1. IP Manzil tekshiruvi (AuditLog dan)
         user1_ips = AuditLog.objects.filter(actor=user1).values_list('ip_address', flat=True).distinct()
         user2_ips = AuditLog.objects.filter(actor=user2).values_list('ip_address', flat=True).distinct()
-        
-        common_ips = set(user1_ips) & set(user2_ips)
-        if common_ips:
+
+        common_ips = {ip for ip in (set(user1_ips) & set(user2_ips)) if ip}
+        if common_ips and not has_verified_context:
             return True, f"Foydalanuvchilar bitta IP dan kirgan: {common_ips}"
 
         # 2. O'zaro reytinglar soni

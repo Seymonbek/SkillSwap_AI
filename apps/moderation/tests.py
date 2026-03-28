@@ -1,5 +1,8 @@
 from django.test import TestCase
 from django.contrib.auth import get_user_model
+from django.utils import timezone
+from apps.barter.models import BarterSession
+from apps.common.models import AuditLog
 from apps.moderation.reputation import ReputationBridgeService
 from apps.moderation.services import FraudDetectionService
 
@@ -42,6 +45,10 @@ class FraudDetectionTest(TestCase):
             email='fraud@skillswap.ai',
             password='TestPass123!'
         )
+        self.other_user = User.objects.create_user(
+            email='fraud-peer@skillswap.ai',
+            password='TestPass123!'
+        )
 
     def test_clean_user_no_alerts(self):
         """Oddiy foydalanuvchida hech qanday ogohlantirish bo'lmasligi kerak."""
@@ -52,3 +59,34 @@ class FraudDetectionTest(TestCase):
         """Natija list ko'rinishida qaytishi kerak."""
         alerts = FraudDetectionService.detect_suspicious_activity(self.user)
         self.assertIsInstance(alerts, list)
+
+    def test_check_collusion_flags_shared_ip_without_verified_context(self):
+        AuditLog.objects.create(actor=self.user, action='LOGIN', ip_address='10.10.10.10')
+        AuditLog.objects.create(actor=self.other_user, action='LOGIN', ip_address='10.10.10.10')
+
+        is_fraud, reason = FraudDetectionService.check_collusion(self.user, self.other_user)
+
+        self.assertTrue(is_fraud)
+        self.assertIn('bitta IP', reason)
+
+    def test_check_collusion_allows_completed_barter_session_review_with_shared_ip(self):
+        AuditLog.objects.create(actor=self.user, action='LOGIN', ip_address='10.10.10.10')
+        AuditLog.objects.create(actor=self.other_user, action='LOGIN', ip_address='10.10.10.10')
+        session = BarterSession.objects.create(
+            student=self.user,
+            mentor=self.other_user,
+            topic='Fraud-safe barter review',
+            scheduled_time=timezone.now() - timezone.timedelta(hours=1),
+            status='COMPLETED',
+            started_at=timezone.now() - timezone.timedelta(hours=2),
+            ended_at=timezone.now() - timezone.timedelta(hours=1, minutes=30),
+        )
+
+        is_fraud, reason = FraudDetectionService.check_collusion(
+            self.user,
+            self.other_user,
+            session=session,
+        )
+
+        self.assertFalse(is_fraud)
+        self.assertIsNone(reason)

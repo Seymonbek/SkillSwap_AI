@@ -325,9 +325,16 @@ class ReviewViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         reviewer = self.request.user
         receiver = serializer.validated_data['receiver']
+        session = serializer.validated_data.get('session')
+        contract = serializer.validated_data.get('contract')
 
         # 🔥 ANTI-FRAUD TEKSHIRUVI
-        is_fraud, reason = FraudDetectionService.check_collusion(reviewer, receiver)
+        is_fraud, reason = FraudDetectionService.check_collusion(
+            reviewer,
+            receiver,
+            session=session,
+            contract=contract,
+        )
         if is_fraud:
             raise ValidationError(f"Reyting qabul qilinmadi: {reason}")
 
