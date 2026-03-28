@@ -105,6 +105,27 @@ class ChatAccessTest(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(len(response.data['participants']), 2)
 
+    def test_target_user_id_reuses_existing_direct_room_and_preserves_history(self):
+        existing_room = ChatRoom.objects.create(
+            name='Existing DM',
+            is_group=False,
+            can_add_participants=False,
+        )
+        existing_room.participants.add(self.user, self.other)
+        Message.objects.create(room=existing_room, sender=self.other, content='Oldingi xabar')
+
+        response = self.client_api.post('/api/v1/chat/rooms/', {
+            'target_user_id': self.other.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(str(response.data['id']), str(existing_room.id))
+
+        history_response = self.client_api.get(f'/api/v1/chat/messages/?room_id={existing_room.id}')
+        self.assertEqual(history_response.status_code, 200)
+        self.assertEqual(len(history_response.data['results']), 1)
+        self.assertEqual(history_response.data['results'][0]['content'], 'Oldingi xabar')
+
     def test_can_send_message_via_rest_endpoint(self):
         response = self.client_api.post('/api/v1/chat/messages/', {
             'room': str(self.room.id),
