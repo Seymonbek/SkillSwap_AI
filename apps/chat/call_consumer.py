@@ -1,17 +1,90 @@
-import json
 import asyncio
-from channels.generic.websocket import AsyncWebsocketConsumer
+import json
+from urllib.parse import urlencode
+
 from channels.db import database_sync_to_async
-from django.utils import timezone
-from .models import ChatRoom
-from .call_models import VideoCall
+from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import models, transaction
+from django.utils import timezone
+
 from apps.common.models import AuditLog
+from .call_models import VideoCall
+from .models import ChatRoom
 
 User = get_user_model()
 
 # Ringing timeout (30 soniya)
 RINGING_TIMEOUT_SECONDS = 30
+CALL_SIGNAL_TTL_SECONDS = 120
+MAX_BUFFERED_ICE_CANDIDATES = 30
+ACTIVE_BARTER_SESSION_STATUSES = ['PENDING', 'SCHEDULED', 'CONFIRMED', 'IN_PROGRESS']
+
+
+def _offer_cache_key(room_id):
+    return f"call:{room_id}:offer"
+
+
+def _answer_cache_key(room_id):
+    return f"call:{room_id}:answer"
+
+
+def _ice_cache_key(room_id):
+    return f"call:{room_id}:ice"
+
+
+def _clear_call_signal_cache(room_id):
+    room_id = str(room_id)
+    cache.delete_many([
+        _offer_cache_key(room_id),
+        _answer_cache_key(room_id),
+        _ice_cache_key(room_id),
+    ])
+
+
+def _resolve_barter_session_id_for_room(room):
+    barter_session = getattr(room, 'barter_session', None)
+    if barter_session and barter_session.status in ACTIVE_BARTER_SESSION_STATUSES:
+        return str(barter_session.id)
+
+    participant_ids = list(room.participants.values_list('id', flat=True))
+    if len(participant_ids) != 2:
+        return None
+
+    from apps.barter.models import BarterSession
+
+    session = (
+        BarterSession.objects.filter(
+            (
+                models.Q(mentor_id=participant_ids[0], student_id=participant_ids[1]) |
+                models.Q(mentor_id=participant_ids[1], student_id=participant_ids[0])
+            ),
+            status__in=ACTIVE_BARTER_SESSION_STATUSES,
+        )
+        .order_by(
+            models.Case(
+                models.When(status='IN_PROGRESS', then=0),
+                models.When(status='CONFIRMED', then=1),
+                models.When(status='SCHEDULED', then=2),
+                models.When(status='PENDING', then=3),
+                default=4,
+                output_field=models.IntegerField(),
+            ),
+            'scheduled_time',
+            '-created_at',
+        )
+        .first()
+    )
+    return str(session.id) if session else None
+
+
+def _build_call_action_url(room, session_id=None):
+    params = {'room': str(room.id)}
+    resolved_session_id = session_id or _resolve_barter_session_id_for_room(room)
+    if resolved_session_id:
+        params['session'] = str(resolved_session_id)
+    return f"/video?{urlencode(params)}"
 
 
 class CallConsumer(AsyncWebsocketConsumer):
@@ -32,63 +105,36 @@ class CallConsumer(AsyncWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.user = self.scope["user"]
         self.call_group = f"call_{self.room_id}"
-        self.ringing_task = None  # RINGING timeout uchun
+        self.ringing_task = None
 
-        # ==========================================
-        # 🔒 XAVFSIZLIK: Autentifikatsiya tekshiruvi
-        # ==========================================
         if self.user.is_anonymous:
             await self.close(code=4001)
             return
 
-        # ==========================================
-        # 🔒 XAVFSIZLIK: Room a'zolik tekshiruvi
-        # Begona foydalanuvchi signaling ga aralasha olmaydi
-        # ==========================================
         is_member = await self.check_room_membership(self.room_id, self.user)
         if not is_member:
             await self.close(code=4003)
             return
 
-        # ==========================================
-        # 📱 KO'P QURILMA: User group ga ulanadi
-        # Har bir user o'zining shaxsiy group'iga ham ulanadi
-        # Shu orqali bir userning barcha qurilmalariga signal boradi
-        # ==========================================
         self.user_group = f"call_user_{self.user.id}"
 
         await self.channel_layer.group_add(self.call_group, self.channel_name)
         await self.channel_layer.group_add(self.user_group, self.channel_name)
         await self.accept()
+        await self.bootstrap_call_state()
 
     async def disconnect(self, close_code):
-        # Agar connect() da rad etilgan bo'lsa, call_group yo'q bo'lishi mumkin
         if not hasattr(self, 'call_group'):
             return
 
-        # Timeout taskni bekor qilish
         if self.ringing_task and not self.ringing_task.done():
             self.ringing_task.cancel()
 
-        # Guruhlardan chiqish
         await self.channel_layer.group_discard(self.call_group, self.channel_name)
         if hasattr(self, 'user_group'):
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
 
     async def receive(self, text_data):
-        """
-        Frontenddan kelgan signallarni qayta ishlash.
-
-        Qo'llab-quvvatlanadigan turlar:
-        - call_initiate: Qo'ng'iroqni boshlash
-        - call_accept: Qo'ng'iroqni qabul qilish
-        - call_reject: Qo'ng'iroqni rad etish
-        - call_end: Qo'ng'iroqni tugatish
-        - offer: WebRTC SDP Offer
-        - answer: WebRTC SDP Answer
-        - ice_candidate: WebRTC ICE Candidate
-        - toggle_media: Kamera/mikrofon o'chirish/yoqish
-        """
         data = json.loads(text_data)
         signal_type = data.get('type')
 
@@ -107,24 +153,17 @@ class CallConsumer(AsyncWebsocketConsumer):
         if handler:
             await handler(data)
 
-    # ==========================================================
-    # 📞 QO'NG'IROQ BOSHQARUVI
-    # ==========================================================
-
     async def _handle_call_initiate(self, data):
-        """
-        Qo'ng'iroqni boshlash.
-        1. Bazaga RINGING holat yozadi
-        2. Qabul qiluvchiga "kiruvchi qo'ng'iroq" signali yuboradi
-        3. 30 soniya timeout o'rnatadi
-        """
         callee_id = data.get('callee_id')
         call_type = data.get('call_type', 'VIDEO')
+        session_id = data.get('session_id')
 
-        # Bazaga yozish
         call = await self.create_call(
-            caller=self.user, callee_id=callee_id,
-            room_id=self.room_id, call_type=call_type
+            caller=self.user,
+            callee_id=callee_id,
+            room_id=self.room_id,
+            call_type=call_type,
+            session_id=session_id,
         )
 
         if not call:
@@ -135,60 +174,32 @@ class CallConsumer(AsyncWebsocketConsumer):
             return
 
         self.current_call_id = str(call.id)
+        incoming_payload = {
+            'type': 'incoming_call',
+            'call_id': self.current_call_id,
+            'caller_id': self.user.id,
+            'caller_email': self.user.email,
+            'caller_name': self.user.get_full_name() or self.user.email,
+            'call_type': call_type,
+            'room_id': str(self.room_id),
+        }
 
-        # Qabul qiluvchiga signal yuborish (barchaga — ko'p qurilma)
-        callee_group = f"call_user_{callee_id}"
-        await self.channel_layer.group_send(
-            self.call_group,
-            {
-                'type': 'incoming_call',
-                'call_id': self.current_call_id,
-                'caller_id': self.user.id,
-                'caller_email': self.user.email,
-                'caller_name': self.user.get_full_name() or self.user.email,
-                'call_type': call_type,
-                'room_id': str(self.room_id),
-            }
-        )
+        await self.channel_layer.group_send(self.call_group, incoming_payload)
+        await self.channel_layer.group_send(f"call_user_{callee_id}", incoming_payload)
 
-        # Shuningdek, callee ning shaxsiy kanaliga ham yuboramiz
-        # (agar u hali call_group ga ulanmagan bo'lsa — masalan, notification sifatida)
-        await self.channel_layer.group_send(
-            callee_group,
-            {
-                'type': 'incoming_call',
-                'call_id': self.current_call_id,
-                'caller_id': self.user.id,
-                'caller_email': self.user.email,
-                'caller_name': self.user.get_full_name() or self.user.email,
-                'call_type': call_type,
-                'room_id': str(self.room_id),
-            }
-        )
-
-        # ⏰ 30 soniya timeout o'rnatish
-        self.ringing_task = asyncio.create_task(
-            self._ringing_timeout(self.current_call_id)
-        )
+        if call.status == 'RINGING' and (not self.ringing_task or self.ringing_task.done()):
+            self.ringing_task = asyncio.create_task(self._ringing_timeout(self.current_call_id))
 
     async def _handle_call_accept(self, data):
-        """
-        Qo'ng'iroqni qabul qilish.
-        1. Status → ACTIVE
-        2. started_at vaqtini yozish
-        3. Timeout ni bekor qilish
-        """
         call_id = data.get('call_id') or getattr(self, 'current_call_id', None)
         if not call_id:
             return
 
-        # Timeout bekor qilish
         if self.ringing_task and not self.ringing_task.done():
             self.ringing_task.cancel()
 
         await self.update_call_status(call_id, 'ACTIVE', set_started=True)
 
-        # Caller ga "qabul qilindi" signalini yuborish
         await self.channel_layer.group_send(
             self.call_group,
             {
@@ -200,7 +211,6 @@ class CallConsumer(AsyncWebsocketConsumer):
         )
 
     async def _handle_call_reject(self, data):
-        """Qo'ng'iroqni rad etish."""
         call_id = data.get('call_id') or getattr(self, 'current_call_id', None)
         if not call_id:
             return
@@ -220,7 +230,6 @@ class CallConsumer(AsyncWebsocketConsumer):
         )
 
     async def _handle_call_end(self, data):
-        """Qo'ng'iroqni tugatish."""
         call_id = data.get('call_id') or getattr(self, 'current_call_id', None)
 
         if self.ringing_task and not self.ringing_task.done():
@@ -238,12 +247,7 @@ class CallConsumer(AsyncWebsocketConsumer):
             }
         )
 
-    # ==========================================================
-    # 🔄 WebRTC SDP + ICE RELAY
-    # ==========================================================
-
     async def _handle_offer(self, data):
-        """WebRTC SDP Offer ni relay qilish"""
         await self.channel_layer.group_send(
             self.call_group,
             {
@@ -252,9 +256,16 @@ class CallConsumer(AsyncWebsocketConsumer):
                 'sender_id': self.user.id,
             }
         )
+        cache.set(
+            _offer_cache_key(self.room_id),
+            {
+                'sdp': data.get('sdp'),
+                'sender_id': self.user.id,
+            },
+            CALL_SIGNAL_TTL_SECONDS,
+        )
 
     async def _handle_answer(self, data):
-        """WebRTC SDP Answer ni relay qilish"""
         await self.channel_layer.group_send(
             self.call_group,
             {
@@ -263,9 +274,16 @@ class CallConsumer(AsyncWebsocketConsumer):
                 'sender_id': self.user.id,
             }
         )
+        cache.set(
+            _answer_cache_key(self.room_id),
+            {
+                'sdp': data.get('sdp'),
+                'sender_id': self.user.id,
+            },
+            CALL_SIGNAL_TTL_SECONDS,
+        )
 
     async def _handle_ice_candidate(self, data):
-        """WebRTC ICE Candidate ni relay qilish"""
         await self.channel_layer.group_send(
             self.call_group,
             {
@@ -274,25 +292,32 @@ class CallConsumer(AsyncWebsocketConsumer):
                 'sender_id': self.user.id,
             }
         )
-
-    # ==========================================================
-    # 🎥 MEDIA TOGGLING (Kamera/Mikrofon)
-    # ==========================================================
+        cached_candidates = cache.get(_ice_cache_key(self.room_id), [])
+        cached_candidates = [
+            item for item in cached_candidates
+            if not (
+                item.get('sender_id') == self.user.id and
+                item.get('candidate') == data.get('candidate')
+            )
+        ]
+        cached_candidates.append({
+            'candidate': data.get('candidate'),
+            'sender_id': self.user.id,
+        })
+        cache.set(
+            _ice_cache_key(self.room_id),
+            cached_candidates[-MAX_BUFFERED_ICE_CANDIDATES:],
+            CALL_SIGNAL_TTL_SECONDS,
+        )
 
     async def _handle_toggle_media(self, data):
-        """
-        Kamera yoki mikrofon o'chirish/yoqish.
-        Qarshi tomonga xabar yuboriladi (UI ni yangilashi uchun).
-        """
-        media_type = data.get('media_type')  # 'video' yoki 'audio'
+        media_type = data.get('media_type')
         enabled = data.get('enabled', False)
         call_id = data.get('call_id') or getattr(self, 'current_call_id', None)
 
-        # Bazada saqlab qo'yish
         if call_id:
             await self.update_media_state(call_id, self.user, media_type, enabled)
 
-        # Qarshi tomonga signal yuborish
         await self.channel_layer.group_send(
             self.call_group,
             {
@@ -304,20 +329,12 @@ class CallConsumer(AsyncWebsocketConsumer):
             }
         )
 
-    # ==========================================================
-    # ⏰ RINGING TIMEOUT (30 soniya)
-    # ==========================================================
-
     async def _ringing_timeout(self, call_id):
-        """Agar 30 soniya ichida javob bo'lmasa, MISSED deb belgilaydi."""
         try:
             await asyncio.sleep(RINGING_TIMEOUT_SECONDS)
-
-            # Hali ham RINGING bo'lsa, MISSED qilamiz
             is_still_ringing = await self.check_call_still_ringing(call_id)
             if is_still_ringing:
                 await self.update_call_status(call_id, 'MISSED')
-
                 await self.channel_layer.group_send(
                     self.call_group,
                     {
@@ -326,14 +343,9 @@ class CallConsumer(AsyncWebsocketConsumer):
                     }
                 )
         except asyncio.CancelledError:
-            pass  # Qo'ng'iroq qabul qilindi yoki rad etildi — timeout kerak emas
-
-    # ==========================================================
-    # 📤 FRONTENDGA YUBORISH METODLARI
-    # ==========================================================
+            pass
 
     async def incoming_call(self, event):
-        """Kiruvchi qo'ng'iroq signali"""
         if event.get('caller_id') != self.user.id:
             await self.send(text_data=json.dumps({
                 'type': 'incoming_call',
@@ -407,13 +419,71 @@ class CallConsumer(AsyncWebsocketConsumer):
                 'enabled': event['enabled'],
             }))
 
-    # ==========================================================
-    # 🗃️ BAZA BILAN ISHLAYDIGAN FUNKSIYALAR
-    # ==========================================================
+    async def bootstrap_call_state(self):
+        call_state = await self.ensure_room_call(self.room_id, self.user.id)
+        if not call_state:
+            return
+
+        self.current_call_id = call_state['call_id']
+
+        if call_state.get('created'):
+            incoming_payload = {
+                'type': 'incoming_call',
+                'call_id': call_state['call_id'],
+                'caller_id': call_state['caller_id'],
+                'caller_email': call_state['caller_email'],
+                'caller_name': call_state['caller_name'],
+                'call_type': call_state['call_type'],
+                'room_id': call_state['room_id'],
+            }
+            await self.channel_layer.group_send(self.call_group, incoming_payload)
+            await self.channel_layer.group_send(
+                f"call_user_{call_state['callee_id']}",
+                incoming_payload,
+            )
+            self.ringing_task = asyncio.create_task(self._ringing_timeout(self.current_call_id))
+
+        if call_state.get('auto_accepted'):
+            await self.channel_layer.group_send(
+                self.call_group,
+                {
+                    'type': 'call_accepted',
+                    'call_id': call_state['call_id'],
+                    'accepter_id': self.user.id,
+                    'accepter_email': self.user.email,
+                }
+            )
+
+        await self._send_buffered_signals()
+
+    async def _send_buffered_signals(self):
+        offer = cache.get(_offer_cache_key(self.room_id))
+        if offer and offer.get('sender_id') != self.user.id:
+            await self.send(text_data=json.dumps({
+                'type': 'offer',
+                'sdp': offer['sdp'],
+                'sender_id': offer['sender_id'],
+            }))
+
+        answer = cache.get(_answer_cache_key(self.room_id))
+        if answer and answer.get('sender_id') != self.user.id:
+            await self.send(text_data=json.dumps({
+                'type': 'answer',
+                'sdp': answer['sdp'],
+                'sender_id': answer['sender_id'],
+            }))
+
+        for candidate in cache.get(_ice_cache_key(self.room_id), []):
+            if candidate.get('sender_id') == self.user.id:
+                continue
+            await self.send(text_data=json.dumps({
+                'type': 'ice_candidate',
+                'candidate': candidate['candidate'],
+                'sender_id': candidate['sender_id'],
+            }))
 
     @database_sync_to_async
     def check_room_membership(self, room_id, user):
-        """Room a'zoligini tekshirish — xavfsizlik"""
         try:
             room = ChatRoom.objects.get(id=room_id)
             return room.participants.filter(id=user.id).exists()
@@ -421,51 +491,139 @@ class CallConsumer(AsyncWebsocketConsumer):
             return False
 
     @database_sync_to_async
-    def create_call(self, caller, callee_id, room_id, call_type):
-        """Yangi qo'ng'iroq yaratish"""
+    def create_call(self, caller, callee_id, room_id, call_type, session_id=None):
         try:
             callee = User.objects.get(id=callee_id)
-            room = ChatRoom.objects.get(id=room_id)
+            with transaction.atomic():
+                room = ChatRoom.objects.select_for_update().get(id=room_id)
+                if not room.participants.filter(id=callee.id).exists():
+                    return None
 
-            # Xavfsizlik: callee ham shu roomda bormi?
-            if not room.participants.filter(id=callee.id).exists():
-                return None
+                existing_call = (
+                    VideoCall.objects.select_for_update()
+                    .filter(room=room, status__in=['RINGING', 'ACTIVE'])
+                    .order_by('-created_at')
+                    .first()
+                )
+                if existing_call and {existing_call.caller_id, existing_call.callee_id} == {caller.id, callee.id}:
+                    return existing_call
 
-            call = VideoCall.objects.create(
-                caller=caller,
-                callee=callee,
-                room=room,
-                call_type=call_type,
-                status='RINGING',
-            )
+                call = VideoCall.objects.create(
+                    caller=caller,
+                    callee=callee,
+                    room=room,
+                    call_type=call_type,
+                    status='RINGING',
+                )
 
-            # Bildirishnoma yuborish
-            from apps.notifications.services import NotificationService
-            NotificationService.send_notification(
-                user=callee,
-                title=f"📞 Kiruvchi {call.get_call_type_display()}",
-                message=f"{caller.get_full_name() or caller.email} sizga qo'ng'iroq qilmoqda.",
-                notification_type='CHAT',
-                action_url=f"/chat?room={room_id}",
-                entity_type='video_call',
-                entity_id=call.id,
-            )
+                from apps.notifications.services import NotificationService
+                NotificationService.send_notification(
+                    user=callee,
+                    title=f"📞 Kiruvchi {call.get_call_type_display()}",
+                    message=f"{caller.get_full_name() or caller.email} sizga qo'ng'iroq qilmoqda.",
+                    notification_type='CHAT',
+                    action_url=_build_call_action_url(room, session_id=session_id),
+                    entity_type='video_call',
+                    entity_id=call.id,
+                )
 
-            AuditLog.objects.create(
-                actor=caller,
-                action='SENSITIVE',
-                target_model='VideoCall',
-                target_id=str(call.id),
-                details={'event': 'call_initiated', 'call_type': call_type}
-            )
+                AuditLog.objects.create(
+                    actor=caller,
+                    action='SENSITIVE',
+                    target_model='VideoCall',
+                    target_id=str(call.id),
+                    details={'event': 'call_initiated', 'call_type': call_type}
+                )
 
-            return call
+                return call
         except (User.DoesNotExist, ChatRoom.DoesNotExist):
             return None
 
     @database_sync_to_async
+    def ensure_room_call(self, room_id, user_id):
+        try:
+            with transaction.atomic():
+                room = ChatRoom.objects.select_for_update().get(id=room_id)
+                participant_ids = list(room.participants.values_list('id', flat=True))
+                if user_id not in participant_ids:
+                    return None
+
+                other_ids = [participant_id for participant_id in participant_ids if participant_id != user_id]
+                if len(other_ids) != 1:
+                    return None
+
+                user = User.objects.get(id=user_id)
+                callee = User.objects.get(id=other_ids[0])
+                active_call = (
+                    VideoCall.objects.select_for_update()
+                    .select_related('caller', 'callee', 'room')
+                    .filter(room=room, status__in=['RINGING', 'ACTIVE'])
+                    .order_by('-created_at')
+                    .first()
+                )
+
+                created = False
+                auto_accepted = False
+
+                if active_call is None:
+                    active_call = VideoCall.objects.create(
+                        caller=user,
+                        callee=callee,
+                        room=room,
+                        call_type='VIDEO',
+                        status='RINGING',
+                    )
+                    created = True
+
+                    from apps.notifications.services import NotificationService
+                    NotificationService.send_notification(
+                        user=callee,
+                        title=f"📞 Kiruvchi {active_call.get_call_type_display()}",
+                        message=f"{user.get_full_name() or user.email} sizga qo'ng'iroq qilmoqda.",
+                        notification_type='CHAT',
+                        action_url=_build_call_action_url(room),
+                        entity_type='video_call',
+                        entity_id=active_call.id,
+                    )
+                    AuditLog.objects.create(
+                        actor=user,
+                        action='SENSITIVE',
+                        target_model='VideoCall',
+                        target_id=str(active_call.id),
+                        details={'event': 'call_bootstrap_initiated', 'call_type': active_call.call_type}
+                    )
+                elif active_call.status == 'RINGING' and active_call.callee_id == user_id:
+                    active_call.status = 'ACTIVE'
+                    update_fields = ['status']
+                    if active_call.started_at is None:
+                        active_call.started_at = timezone.now()
+                        update_fields.append('started_at')
+                    active_call.save(update_fields=update_fields)
+                    AuditLog.objects.create(
+                        actor=user,
+                        action='SENSITIVE',
+                        target_model='VideoCall',
+                        target_id=str(active_call.id),
+                        details={'event': 'call_auto_accepted'}
+                    )
+                    auto_accepted = True
+
+                return {
+                    'call_id': str(active_call.id),
+                    'caller_id': active_call.caller_id,
+                    'caller_email': active_call.caller.email,
+                    'caller_name': active_call.caller.get_full_name() or active_call.caller.email,
+                    'callee_id': active_call.callee_id,
+                    'call_type': active_call.call_type,
+                    'room_id': str(room.id),
+                    'created': created,
+                    'auto_accepted': auto_accepted,
+                }
+        except (ChatRoom.DoesNotExist, User.DoesNotExist):
+            return None
+
+    @database_sync_to_async
     def update_call_status(self, call_id, new_status, set_started=False, set_ended=False):
-        """Qo'ng'iroq holatini yangilash"""
         try:
             call = VideoCall.objects.get(id=call_id)
             call.status = new_status
@@ -480,6 +638,8 @@ class CallConsumer(AsyncWebsocketConsumer):
                 update_fields.append('ended_at')
 
             call.save(update_fields=update_fields)
+            if new_status in ['ENDED', 'MISSED', 'REJECTED']:
+                _clear_call_signal_cache(call.room_id)
             AuditLog.objects.create(
                 actor=self.user,
                 action='SENSITIVE',
@@ -493,7 +653,6 @@ class CallConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def check_call_still_ringing(self, call_id):
-        """Qo'ng'iroq hali ham RINGING holatidaligini tekshirish"""
         try:
             call = VideoCall.objects.get(id=call_id)
             return call.status == 'RINGING'
@@ -502,7 +661,6 @@ class CallConsumer(AsyncWebsocketConsumer):
 
     @database_sync_to_async
     def update_media_state(self, call_id, user, media_type, enabled):
-        """Kamera/mikrofon holatini bazada saqlash"""
         try:
             call = VideoCall.objects.get(id=call_id)
             if user.id == call.caller_id:

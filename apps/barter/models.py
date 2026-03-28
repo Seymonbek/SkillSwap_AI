@@ -32,6 +32,14 @@ class BarterSession(BaseModel):
     started_at = models.DateTimeField(null=True, blank=True, verbose_name="Dars boshlangan vaqt")
     ended_at = models.DateTimeField(null=True, blank=True, verbose_name="Dars tugagan vaqt")
     earned_tokens = models.IntegerField(default=0, verbose_name="Ishlangan tokenlar")
+    chat_room = models.OneToOneField(
+        'chat.ChatRoom',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='barter_session',
+        verbose_name="Sessiya chat xonasi",
+    )
 
     def __str__(self):
         return f"{self.mentor} -> {self.student}: {self.topic}"
@@ -47,6 +55,7 @@ class MentorshipRequest(BaseModel):
         ('NEGOTIATING', 'Vaqt kelishilmoqda'), # Chat faol bo'ladi
         ('ACCEPTED', 'Qabul qilindi (Obuna faol)'),
         ('REJECTED', 'Rad etildi'),
+        ('CANCELLED', 'Bekor qilindi'),
         ('COMPLETED', 'Obuna tugadi'),
     )
 

@@ -30,10 +30,43 @@ class ChatRoomViewSet(viewsets.ModelViewSet):
             'messages__sender',
         ).order_by('-created_at')
 
+    def _extract_participant_ids(self, data):
+        list_aliases = ('participant_ids', 'participants')
+        scalar_aliases = ('participant', 'user_id', 'user', 'callee')
+
+        for field in list_aliases:
+            if field not in data:
+                continue
+
+            if hasattr(data, 'getlist'):
+                values = data.getlist(field)
+            else:
+                values = data.get(field, [])
+
+            if isinstance(values, (str, int)):
+                values = [values]
+
+            return [value for value in values if value not in (None, '')]
+
+        for field in scalar_aliases:
+            value = data.get(field)
+            if value not in (None, ''):
+                return [value]
+
+        return []
+
+    def create(self, request, *args, **kwargs):
+        payload = request.data.copy()
+        payload['participant_ids'] = self._extract_participant_ids(request.data)
+        serializer = self.get_serializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
     def perform_create(self, serializer):
-        """Xona yaratilganda yaratuvchini avtomatik participants ga qo'shish"""
-        chat_room = serializer.save()
-        chat_room.participants.add(self.request.user)
+        """Serializer create logikasi participants ni o'zi boshqaradi."""
+        serializer.save()
 
     @extend_schema(
         summary="Chat xonasiga fayl yuborish",

@@ -9,12 +9,15 @@ class VideoCallSerializer(serializers.ModelSerializer):
     callee_detail = PublicUserSerializer(source='callee', read_only=True)
     duration = serializers.CharField(source='duration_display', read_only=True)
     duration_seconds = serializers.IntegerField(read_only=True)
+    room_name = serializers.CharField(source='room.name', read_only=True)
+    participant_name = serializers.SerializerMethodField()
+    participant_id = serializers.SerializerMethodField()
 
     class Meta:
         model = VideoCall
         fields = [
             'id', 'caller', 'caller_detail', 'callee', 'callee_detail',
-            'room', 'call_type', 'status',
+            'room', 'room_name', 'participant_name', 'participant_id', 'call_type', 'status',
             'started_at', 'ended_at', 'duration', 'duration_seconds',
             'caller_video_enabled', 'caller_audio_enabled',
             'callee_video_enabled', 'callee_audio_enabled',
@@ -25,6 +28,21 @@ class VideoCallSerializer(serializers.ModelSerializer):
             'caller_video_enabled', 'caller_audio_enabled',
             'callee_video_enabled', 'callee_audio_enabled',
         ]
+
+    def get_participant_name(self, obj):
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return obj.callee.get_full_name() or obj.callee.email
+
+        other_user = obj.callee if obj.caller_id == request.user.id else obj.caller
+        return other_user.get_full_name() or other_user.email
+
+    def get_participant_id(self, obj):
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return obj.callee_id
+
+        return obj.callee_id if obj.caller_id == request.user.id else obj.caller_id
 
 
 class CallInitiateSerializer(serializers.Serializer):

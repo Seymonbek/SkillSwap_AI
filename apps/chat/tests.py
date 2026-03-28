@@ -1,7 +1,10 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.barter.models import BarterSession
+from apps.chat.call_consumer import _build_call_action_url
 from apps.chat.models import ChatRoom, Message
 from apps.chat.call_models import VideoCall
 
@@ -60,3 +63,55 @@ class ChatAccessTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('email', response.data[0]['caller_detail'])
         self.assertNotIn('is_staff', response.data[0]['caller_detail'])
+
+    def test_can_create_direct_room_with_participant_ids(self):
+        response = self.client_api.post('/api/v1/chat/rooms/', {
+            'participant_ids': [self.other.id],
+            'is_group': False,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.data['participants']), 2)
+
+    def test_direct_room_creation_reuses_existing_room(self):
+        existing_room = ChatRoom.objects.create(
+            name='Existing DM',
+            is_group=False,
+            can_add_participants=False,
+        )
+        existing_room.participants.add(self.user, self.other)
+
+        response = self.client_api.post('/api/v1/chat/rooms/', {
+            'participant_ids': [self.other.id],
+            'is_group': False,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(str(response.data['id']), str(existing_room.id))
+
+    def test_can_create_direct_room_with_user_id_alias(self):
+        response = self.client_api.post('/api/v1/chat/rooms/', {
+            'user_id': self.other.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(len(response.data['participants']), 2)
+
+    def test_call_action_url_includes_barter_session_when_room_is_linked(self):
+        room = ChatRoom.objects.create(
+            name='Barter session room',
+            is_group=False,
+            can_add_participants=False,
+        )
+        room.participants.add(self.user, self.other)
+        session = BarterSession.objects.create(
+            student=self.user,
+            mentor=self.other,
+            topic='Python barter',
+            scheduled_time=timezone.now() + timezone.timedelta(hours=1),
+            chat_room=room,
+        )
+
+        action_url = _build_call_action_url(room)
+
+        self.assertEqual(action_url, f"/video?room={room.id}&session={session.id}")

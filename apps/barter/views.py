@@ -33,6 +33,12 @@ def _normalize_schedule_input(raw_schedule):
     return [item for item in normalized if item]
 
 
+def _build_session_chat_room_name(session):
+    student_name = session.student.get_full_name() or session.student.email
+    mentor_name = session.mentor.get_full_name() or session.mentor.email
+    return f"Barter darsi: {session.topic} ({student_name} / {mentor_name})"
+
+
 @extend_schema_view(
     list=extend_schema(tags=['3. BARTER: Darslar (Sessions)']),
     create=extend_schema(tags=['3. BARTER: Darslar (Sessions)']),
@@ -45,10 +51,11 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return BarterSession.objects.none()
-        return BarterSession.objects.select_related('mentor', 'student').filter(
+        return BarterSession.objects.select_related('mentor', 'student', 'chat_room').filter(
             models.Q(student=self.request.user) | models.Q(mentor=self.request.user)
         ).order_by('-scheduled_time')
 
+    @transaction.atomic
     def perform_create(self, serializer):
         user = self.request.user
         
@@ -70,11 +77,20 @@ class BarterSessionViewSet(viewsets.ModelViewSet):
                 raise ValidationError("Bugungi 2 soatlik (120 daqiqa) limitingiz tugadi.")
                 
         session = serializer.save(student=user)
+        chat_room = ChatRoom.objects.create(
+            name=_build_session_chat_room_name(session),
+            is_group=False,
+            can_add_participants=False,
+        )
+        chat_room.participants.add(session.student, session.mentor)
+        session.chat_room = chat_room
+        session.save(update_fields=['chat_room'])
         NotificationService.send_notification(
             user=session.mentor,
             title="Yangi barter so'rovi",
             message=f"{user.get_full_name() or user.email} sizga '{session.topic}' bo'yicha barter dars so'rovi yubordi.",
             notification_type='BARTER',
+            action_url=f"/chat/{chat_room.id}?session={session.id}",
             entity_type='barter_session',
             entity_id=session.id,
         )
@@ -220,7 +236,11 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
         mentorship = serializer.save(student=self.request.user, status='NEGOTIATING')
 
         # 2. Avtomatik Chat xonasini ochamiz
-        chat_room = ChatRoom.objects.create(name=f"Mentorlik: {mentorship.student.first_name} & {mentorship.mentor.first_name}")
+        chat_room = ChatRoom.objects.create(
+            name=f"Mentorlik: {mentorship.student.first_name} & {mentorship.mentor.first_name}",
+            is_group=False,
+            can_add_participants=False,
+        )
         chat_room.participants.add(mentorship.student, mentorship.mentor)
 
         # 3. Bog'laymiz
@@ -343,12 +363,12 @@ class MentorshipRequestViewSet(viewsets.ModelViewSet):
 
         if request.user not in [mentorship.student, mentorship.mentor]:
             return Response({"error": "Ruxsat yo'q."}, status=403)
-        if mentorship.status in ['COMPLETED', 'REJECTED']:
+        if mentorship.status in ['COMPLETED', 'REJECTED', 'CANCELLED']:
             return Response({"error": "Bu mentorlik so'rovini endi bekor qilib bo'lmaydi."}, status=400)
         if mentorship.status == 'ACCEPTED':
             return Response({"error": "Faol mentorlikni bekor qilish o'rniga uni yakunlang."}, status=400)
 
-        mentorship.status = 'REJECTED'
+        mentorship.status = 'CANCELLED'
         mentorship.save(update_fields=['status'])
         other_party = mentorship.student if request.user == mentorship.mentor else mentorship.mentor
         NotificationService.send_notification(

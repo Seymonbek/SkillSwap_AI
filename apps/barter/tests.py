@@ -145,6 +145,7 @@ class BarterSessionApiFlowTest(TestCase):
         session_id = create_response.data['id']
         session = BarterSession.objects.get(id=session_id)
         self.assertEqual(session.status, 'PENDING')
+        self.assertIsNotNone(session.chat_room_id)
 
         mentor_api = APIClient()
         mentor_api.force_authenticate(self.mentor)
@@ -275,7 +276,7 @@ class MentorshipApiFlowTest(TestCase):
         self.assertEqual(cancel_response.status_code, 200)
 
         mentorship = MentorshipRequest.objects.get(id=mentorship_id)
-        self.assertEqual(mentorship.status, 'REJECTED')
+        self.assertEqual(mentorship.status, 'CANCELLED')
 
     def test_update_mentorship_endpoint_is_not_allowed(self):
         create_response = self.student_api.post('/api/v1/barter/mentorship/', {

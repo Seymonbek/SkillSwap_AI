@@ -10,7 +10,7 @@ class BarterSessionSerializer(serializers.ModelSerializer):
     class Meta:
         model = BarterSession
         fields = '__all__'
-        read_only_fields = ['student', 'status', 'token_cost', 'started_at', 'ended_at', 'earned_tokens', 'created_at']
+        read_only_fields = ['student', 'status', 'token_cost', 'started_at', 'ended_at', 'earned_tokens', 'chat_room', 'created_at']
 
     def validate(self, attrs):
         request = self.context.get('request')
