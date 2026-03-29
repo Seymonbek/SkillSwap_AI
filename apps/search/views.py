@@ -2,7 +2,7 @@ from rest_framework import generics, filters
 from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiParameter
-from django.db.models import Q
+from django.db.models import Q, Count
 
 from apps.users.models import User
 from apps.freelance.models import Job
@@ -120,7 +120,9 @@ class JobSearchAPIView(generics.ListAPIView):
     - status: Ish holati (OPEN, IN_PROGRESS)
     """
     permission_classes = [AllowAny]
-    queryset = Job.objects.filter(status='OPEN').select_related('client').order_by('-created_at') # Faqat ochiq ishlarni ko'rsatamiz
+    queryset = Job.objects.filter(status='OPEN').select_related('client').annotate(
+        proposals_count=Count('proposals')
+    ).order_by('-created_at') # Faqat ochiq ishlarni ko'rsatamiz
     serializer_class = JobSerializer
     pagination_class = StandardResultsSetPagination
     filter_backends = [filters.SearchFilter, DjangoFilterBackend, filters.OrderingFilter]
@@ -130,6 +132,7 @@ class JobSearchAPIView(generics.ListAPIView):
     filterset_fields = {
         'budget': ['gte', 'lte'],
         'deadline': ['gte', 'lte'],
+        'status': ['exact'],
     }
     
     ordering_fields = ['budget', 'created_at', 'deadline']

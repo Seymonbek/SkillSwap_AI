@@ -1,3 +1,5 @@
+import json
+
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.generics import GenericAPIView
@@ -5,15 +7,17 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from django.db import models as db_models
+from django.shortcuts import get_object_or_404
 
 from .models import Job, Proposal, Contract, Milestone, WorkSubmission
 from .serializers import (
     JobSerializer, ProposalSerializer, ContractSerializer, MilestoneSerializer,
-    AIJobPromptSerializer, ResumeAnalyzerSerializer,
+    AIJobPromptSerializer, ResumeAnalyzerSerializer, ScopeRequestSerializer,
     WorkSubmissionSerializer, RevisionRequestSerializer,
 )
+from apps.common.pagination import StandardResultsSetPagination
 from apps.payments.services import EscrowService
-from .services import JobCreationService, AIResumeService
+from .services import JobCreationService, AIResumeService, AIScopeGeneratorService
 from .delivery import DeliveryService
 
 # ISH E'LONLARI (JOBS)
@@ -31,10 +35,21 @@ class JobViewSet(viewsets.ModelViewSet):
     # queryset = Job.objects.select_related('client').all().order_by('-created_at') # Moved to get_queryset
     serializer_class = JobSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    pagination_class = StandardResultsSetPagination
+    search_fields = ['title', 'description', 'required_skills']
+    filterset_fields = {
+        'status': ['exact'],
+        'budget': ['gte', 'lte'],
+        'deadline': ['gte', 'lte'],
+        'is_premium': ['exact'],
+    }
+    ordering_fields = ['budget', 'created_at', 'deadline']
 
     def perform_create(self, serializer):
-        # Ish yaratganda avtomatik Mijoz qilib belgilaymiz
-        serializer.save(client=self.request.user)
+        # Qo'lda yaratilgan joblar default OPEN bo'lsin, AI draft esa service orqali alohida yaratiladi.
+        requested_status = str(self.request.data.get('status') or '').upper()
+        status_value = requested_status if requested_status in {'OPEN', 'DRAFT'} else 'OPEN'
+        serializer.save(client=self.request.user, status=status_value)
 
     # 🔥 KESHLASH (5 daqiqa)
     # Ishlar ro'yxati tez o'zgarishi mumkin, shuning uchun 5 daqiqa yetarli.
@@ -43,7 +58,22 @@ class JobViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def get_queryset(self):
-        return Job.objects.select_related('client').all().order_by('-created_at')
+        queryset = (
+            Job.objects.select_related('client')
+            .annotate(proposals_count=db_models.Count('proposals'))
+            .order_by('-created_at')
+        )
+
+        if not self.request.user.is_authenticated:
+            return queryset.filter(status='OPEN')
+
+        return queryset
+
+    def get_object(self):
+        obj = super().get_object()
+        if self.request.method not in permissions.SAFE_METHODS and obj.client != self.request.user:
+            self.permission_denied(self.request, message="Faqat ish egasi e'lonni o'zgartira oladi.")
+        return obj
 
 
 # Takliflar
@@ -56,6 +86,13 @@ class JobViewSet(viewsets.ModelViewSet):
 class ProposalViewSet(viewsets.ModelViewSet):
     serializer_class = ProposalSerializer
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = StandardResultsSetPagination
+    search_fields = ['cover_letter', 'job__title', 'job__description']
+    filterset_fields = {
+        'job': ['exact'],
+        'status': ['exact'],
+    }
+    ordering_fields = ['created_at', 'proposed_price']
 
     def get_queryset(self):
         # Swagger (drf-spectacular) skaner qilayotganda xato bermasligi uchun
@@ -63,14 +100,24 @@ class ProposalViewSet(viewsets.ModelViewSet):
             return Proposal.objects.none()
 
         # 🔥 OPTIMIZATSIYA: select_related
-        return Proposal.objects.select_related('freelancer', 'job').filter(
+        return Proposal.objects.select_related('freelancer', 'job', 'job__client').filter(
             db_models.Q(freelancer=self.request.user) | db_models.Q(job__client=self.request.user)
-        )
+        ).order_by('-created_at')
 
     def perform_create(self, serializer):
         serializer.save(freelancer=self.request.user)
 
-    @extend_schema(summary="Taklifni qabul qilish (Shartnoma tuzish)", tags=['4. FREELANCE: Takliflar (Proposals)'])
+    def get_object(self):
+        obj = super().get_object()
+        if self.action in {'update', 'partial_update', 'destroy'} and obj.freelancer != self.request.user:
+            self.permission_denied(self.request, message="Faqat taklif egasi uni o'zgartira oladi.")
+        return obj
+
+    @extend_schema(
+        summary="Taklifni qabul qilish (Shartnoma tuzish)",
+        tags=['4. FREELANCE: Takliflar (Proposals)'],
+        request=None,
+    )
     @action(detail=True, methods=['post'])
     def accept(self, request, pk=None):
         proposal = self.get_object()
@@ -79,8 +126,8 @@ class ProposalViewSet(viewsets.ModelViewSet):
         if proposal.job.client != request.user:
             return Response({"error": "Siz bu taklifni qabul qila olmaysiz!"}, status=403)
 
-        if proposal.status == "ACCEPTED":
-            return Response({"error": "Bu taklif allaqachon qabul qilingan."}, status=400)
+        if proposal.status != "PENDING":
+            return Response({"error": "Faqat kutilayotgan taklifni qabul qilish mumkin."}, status=400)
 
         proposal.status = "ACCEPTED"
         proposal.save()
@@ -109,6 +156,8 @@ class ProposalViewSet(viewsets.ModelViewSet):
         return Response({
             "message": "Taklif qabul qilindi. Shartnoma tuzildi!",
             "contract_id": contract.id,
+            "job_id": proposal.job.id,
+            "job_status": proposal.job.status,
         })
 
 
@@ -173,33 +222,43 @@ class MilestoneViewSet(viewsets.ModelViewSet):
 
 class GenerateScopeAPIView(GenericAPIView):
     permission_classes = [IsAuthenticated]
-    serializer_class = AIJobPromptSerializer  # 🔥 Swagger endi shuni ko'rib tinchlanadi!
+    serializer_class = ScopeRequestSerializer
 
     def post(self, request, *args, **kwargs):
-        # 1. Kelayotgan ma'lumotni tekshiramiz (Validatsiya)
         serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)  # Agar xato bo'lsa, avtomat 400 qaytaradi
+        serializer.is_valid(raise_exception=True)
 
-        user_prompt = serializer.validated_data['prompt']
+        job_id = serializer.validated_data.get('job_id')
+        user_prompt = serializer.validated_data.get('prompt')
+
+        if job_id:
+            job = get_object_or_404(Job.objects.select_related('client'), pk=job_id)
+            if job.client != request.user and job.status != 'OPEN':
+                return Response(
+                    {"success": False, "error": "Bu ish uchun scope ko'rishga ruxsat yo'q."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            skills = ", ".join(job.required_skills or []) or "Ko'nikmalar ko'rsatilmagan"
+            user_prompt = (
+                f"Loyiha nomi: {job.title}\n"
+                f"Tavsif: {job.description}\n"
+                f"Ko'nikmalar: {skills}\n"
+                f"Byudjet: {job.budget or 'Noma`lum'}\n"
+                f"Muddat: {job.deadline or 'Noma`lum'}"
+            )
 
         try:
-            # 2. Service ni ishga tushiramiz (AI + DB)
-            # Eslatma: Bu yerda Gemini API Key kerak bo'ladi (lekin xatolik shu yerga kelganda chiqadi)
-            draft_job = JobCreationService.create_draft_job_from_ai(request.user, user_prompt)
+            scope_data = AIScopeGeneratorService.generate_scope(user_prompt)
+            scope_text = scope_data.get('description') or json.dumps(scope_data, ensure_ascii=False, indent=2)
 
-            # 3. Natija qaytaramiz
             return Response({
                 "success": True,
                 "message": "Loyiha muvaffaqiyatli tahlil qilindi.",
-                "data": {
-                    "job_id": draft_job.id,
-                    "title": draft_job.title,
-                    "description": draft_job.description,
-                    "required_skills": draft_job.required_skills,
-                    "suggested_milestones": draft_job.suggested_milestones,
-                    "status": draft_job.status
-                }
-            }, status=status.HTTP_201_CREATED)
+                "scope": scope_text,
+                "analysis": scope_data,
+                "data": scope_data,
+            }, status=status.HTTP_200_OK)
 
         except Exception as e:
             return Response(
@@ -224,17 +283,21 @@ class GenerateAndSaveScopeAPIView(GenericAPIView):
             draft_job = JobCreationService.create_draft_job_from_ai(request.user, prompt)
 
             # 3. Natijani qaytaramiz
+            job_payload = {
+                "job_id": draft_job.id,
+                "title": draft_job.title,
+                "description": draft_job.description,
+                "required_skills": draft_job.required_skills,
+                "suggested_milestones": draft_job.suggested_milestones,
+                "budget": draft_job.budget,
+                "deadline": draft_job.deadline,
+                "status": draft_job.status,
+            }
             return Response({
                 "success": True,
                 "message": "AI loyihani muvaffaqiyatli tahlil qildi va qoralama yaratdi.",
-                "data": {
-                    "job_id": draft_job.id,
-                    "title": draft_job.title,
-                    "description": draft_job.description,
-                    "required_skills": draft_job.required_skills,
-                    "suggested_milestones": draft_job.suggested_milestones,
-                    "status": draft_job.status
-                }
+                **job_payload,
+                "data": job_payload,
             }, status=status.HTTP_201_CREATED)
 
         except Exception as e:

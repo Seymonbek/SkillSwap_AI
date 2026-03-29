@@ -1,25 +1,79 @@
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from .models import Job, Proposal, Contract, Milestone, WorkSubmission
+from apps.users.models import User
 from apps.users.serializers import UserSerializer
+from drf_spectacular.utils import extend_schema_field
+
+
+class JobParticipantSerializer(serializers.ModelSerializer):
+    """Jobs modulida nested user ko'rinishi uchun ixcham serializer."""
+
+    avatar_url = serializers.SerializerMethodField()
+    is_verified = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = (
+            'id', 'email', 'first_name', 'last_name',
+            'avatar', 'avatar_url', 'location',
+            'freelance_rating', 'is_verified',
+        )
+
+    @extend_schema_field(serializers.URLField(allow_null=True))
+    def get_avatar_url(self, obj):
+        if obj.avatar:
+            request = self.context.get('request')
+            if request:
+                return request.build_absolute_uri(obj.avatar.url)
+        return None
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_is_verified(self, obj):
+        return bool(getattr(obj, 'is_kyc_verified', False))
 
 # Ish elonlari
 class JobSerializer(serializers.ModelSerializer):
     # Mijoz haqida qisqacha malumot
-    client_detail = UserSerializer(source='client' ,read_only=True)
+    client_detail = JobParticipantSerializer(source='client', read_only=True)
+    owner = JobParticipantSerializer(source='client', read_only=True)
+    skills_required = serializers.SerializerMethodField()
+    budget_min = serializers.SerializerMethodField()
+    budget_max = serializers.SerializerMethodField()
+    proposals_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Job
         fields = [
-            'id', 'client', 'client_detail', 'title', 'description',
-            'required_skills', 'suggested_milestones', 'budget',
-            'deadline', 'status', 'is_premium', 'created_at'
+            'id', 'client', 'client_detail', 'owner', 'title', 'description',
+            'required_skills', 'skills_required', 'suggested_milestones', 'budget',
+            'budget_min', 'budget_max', 'deadline', 'status', 'is_premium',
+            'proposals_count', 'created_at'
         ]
         read_only_fields = ['client', 'status', 'created_at']
 
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_skills_required(self, obj):
+        return obj.required_skills or []
+
+    @extend_schema_field(serializers.DecimalField(max_digits=12, decimal_places=2, allow_null=True))
+    def get_budget_min(self, obj):
+        return obj.budget
+
+    @extend_schema_field(serializers.DecimalField(max_digits=12, decimal_places=2, allow_null=True))
+    def get_budget_max(self, obj):
+        return obj.budget
+
+    @extend_schema_field(serializers.IntegerField())
+    def get_proposals_count(self, obj):
+        annotated_value = getattr(obj, 'proposals_count', None)
+        if annotated_value is not None:
+            return annotated_value
+        return obj.proposals.count()
+
 # Takliflar
 class ProposalSerializer(serializers.ModelSerializer):
-    freelancer_detail = UserSerializer(source='freelancer' ,read_only=True)
+    freelancer_detail = JobParticipantSerializer(source='freelancer', read_only=True)
 
     class Meta:
         model = Proposal
@@ -34,6 +88,9 @@ class ProposalSerializer(serializers.ModelSerializer):
         # O'z ishiga o'zi taklif yubora olmaydi
         if  job.client == request.user:
             raise ValidationError("Siz o'z loyihangizga taklig yubora olmaysiz!")
+
+        if job.status != 'OPEN':
+            raise ValidationError("Faqat ochiq ishlar uchun taklif yuborish mumkin.")
 
         # Bitta ishga faqat bir marta taklif yuborish mumkin
         if Proposal.objects.filter(job=job, freelancer=request.user).exists():
@@ -65,6 +122,23 @@ class AIJobPromptSerializer(serializers.Serializer):
         min_length=10,
         help_text="Mijozning g'oyasi (Masalan: 'Menga Telegram bot kerak')"
     )
+
+
+class ScopeRequestSerializer(serializers.Serializer):
+    prompt = serializers.CharField(
+        required=False,
+        min_length=10,
+        help_text="Scope yaratish uchun erkin matn."
+    )
+    job_id = serializers.UUIDField(
+        required=False,
+        help_text="Mavjud ish ID si. Berilsa, prompt job ma'lumotidan yig'iladi."
+    )
+
+    def validate(self, data):
+        if not data.get('prompt') and not data.get('job_id'):
+            raise ValidationError("`prompt` yoki `job_id` yuborish shart.")
+        return data
 
 
 class ResumeAnalyzerSerializer(serializers.Serializer):
