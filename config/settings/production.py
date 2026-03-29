@@ -8,29 +8,54 @@ import os
 from django.core.exceptions import ImproperlyConfigured
 from .base import *  # noqa: F401, F403
 
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() in ('true', '1', 'yes', 'on')
+
+
+def env_list(name, default=''):
+    raw = os.environ.get(name, default)
+    return [item.strip() for item in raw.split(',') if item.strip()]
+
+
 # ===== XAVFSIZLIK =====
 DEBUG = False
 SECRET_KEY = os.environ['SECRET_KEY']  # Production da MAJBURIY
-ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '').split(',')
+ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
 if not any(ALLOWED_HOSTS):
     raise ImproperlyConfigured('ALLOWED_HOSTS must be configured in production.')
 
-# HTTPS majburlash
-# Agar to'g'ridan-to'g'ri EC2_IP:8000 orqali ishlatilsa, HTTP -> HTTPS redirect
-# ilovani ocholmay qoladi. Reverse proxy/SSL bo'lmaguncha False bo'lib turadi.
-SECURE_SSL_REDIRECT = False
+# HTTPS/proxy sozlamalari.
+# Reverse proxy va SSL bo'lsa quyidagi env'lar orqali yoqiladi:
+# - USE_SECURE_COOKIES=True
+# - SECURE_SSL_REDIRECT=True
+# To'g'ridan-to'g'ri IP:8000 orqali vaqtincha admin ishlatishda secure cookie'lar
+# yoqilmagan bo'lishi kerak, aks holda brauzer CSRF cookie yubormaydi.
+USE_SECURE_COOKIES = env_bool('USE_SECURE_COOKIES', False)
+SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', False)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-SESSION_COOKIE_SECURE = True
-CSRF_COOKIE_SECURE = True
-SECURE_HSTS_SECONDS = 31536000
-SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-SECURE_HSTS_PRELOAD = True
+USE_X_FORWARDED_HOST = env_bool('USE_X_FORWARDED_HOST', True)
+SESSION_COOKIE_SECURE = USE_SECURE_COOKIES
+CSRF_COOKIE_SECURE = USE_SECURE_COOKIES
+SECURE_HSTS_SECONDS = 31536000 if USE_SECURE_COOKIES else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = USE_SECURE_COOKIES
+SECURE_HSTS_PRELOAD = USE_SECURE_COOKIES
+
+CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
 
 # CORS productionda aniq domenlar bilan cheklanishi kerak.
 CORS_ALLOW_ALL_ORIGINS = False
-CORS_ALLOWED_ORIGINS = [origin for origin in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if origin]
+CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS')
 if not CORS_ALLOWED_ORIGINS:
     raise ImproperlyConfigured('CORS_ALLOWED_ORIGINS must be configured in production.')
+
+for origin in CORS_ALLOWED_ORIGINS:
+    if origin.startswith('http://') or origin.startswith('https://'):
+        if origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(origin)
 
 # ===== MA'LUMOTLAR BAZASI =====
 DATABASES = {

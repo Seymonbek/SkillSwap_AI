@@ -82,6 +82,20 @@ class JWTLoginView(APIView):
 
         user = authenticate(request=request, username=email, password=password)
         if user is None:
+            inactive_user = User.objects.filter(email__iexact=email, is_active=False).only('id', 'email').first()
+            if inactive_user is not None:
+                _write_auth_audit_log(
+                    request,
+                    action='LOGIN',
+                    actor=inactive_user,
+                    target_id=inactive_user.id,
+                    details={'email': email, 'status': 'inactive_user'},
+                )
+                return Response(
+                    {"detail": "Akkaunt faollashtirilmagan yoki bloklangan."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
             _write_auth_audit_log(
                 request,
                 action='LOGIN',

@@ -7,6 +7,14 @@ from sentry_sdk.integrations.django import DjangoIntegration
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
+
+def env_bool(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() in ('true', '1', 'yes', 'on')
+
+
 settings_module = os.environ.get('DJANGO_SETTINGS_MODULE', '')
 SECRET_KEY = os.environ.get('SECRET_KEY')
 if not SECRET_KEY:
@@ -188,10 +196,11 @@ DJOSER = {
     'ACTIVATION_URL': 'activate/{uid}/{token}',
     # Parolni tiklash oyansina link yuborish
     'PASSWORD_RESET_CONFIRM_URL': 'password/reset/confirm/{uid}/{token}',
-    # Parolni tiklash uchun email yuborishni yoqamiz
-    'SEND_ACTIVATION_EMAIL': True,
-    'SEND_CONFIRMATION_EMAIL': False,
-    'PASSWORD_CHANGED_EMAIL_CONFIRMATION': True,
+    # Productionda email aktivatsiyani env orqali boshqaramiz.
+    # Default holatda friction kamroq bo'lishi uchun foydalanuvchi darrov active bo'ladi.
+    'SEND_ACTIVATION_EMAIL': env_bool('SEND_ACTIVATION_EMAIL', False),
+    'SEND_CONFIRMATION_EMAIL': env_bool('SEND_CONFIRMATION_EMAIL', False),
+    'PASSWORD_CHANGED_EMAIL_CONFIRMATION': env_bool('PASSWORD_CHANGED_EMAIL_CONFIRMATION', True),
 }
 
 # 📧 EMAIL SOZLAMALARI (Gmail SMTP)

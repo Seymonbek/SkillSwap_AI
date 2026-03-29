@@ -286,6 +286,10 @@ AWS_STORAGE_BUCKET_NAME=
 | `DEBUG` | Optional | General behavior | Defaults to `False` in base settings |
 | `ALLOWED_HOSTS` | Required in production | Django host validation | Comma-separated list |
 | `CORS_ALLOWED_ORIGINS` | Required in production | Cross-origin API access | Comma-separated list |
+| `CSRF_TRUSTED_ORIGINS` | Recommended in production | Django admin/forms over custom domains | Comma-separated list of full origins like `https://example.com` |
+| `USE_SECURE_COOKIES` | Recommended in production | Session/CSRF cookie security | Set `True` behind HTTPS/reverse proxy, `False` for temporary direct `http://IP:8000` access |
+| `SECURE_SSL_REDIRECT` | Optional in production | Force HTTPS | Enable only when SSL termination is configured |
+| `USE_X_FORWARDED_HOST` | Optional in production | Reverse proxy host handling | Defaults to `True` |
 | `DB_NAME` | Required in production | PostgreSQL | Local settings ignore this and use SQLite |
 | `DB_USER` | Required in production | PostgreSQL | |
 | `DB_PASSWORD` | Required in production | PostgreSQL | Production settings enforce this |
@@ -303,6 +307,9 @@ AWS_STORAGE_BUCKET_NAME=
 | `EMAIL_HOST_USER` | Optional | SMTP | Required for real email delivery |
 | `EMAIL_HOST_PASSWORD` | Optional | SMTP | Required for real email delivery |
 | `DEFAULT_FROM_EMAIL` | Optional | Email delivery | |
+| `SEND_ACTIVATION_EMAIL` | Optional | Registration flow | Set `True` only when activation email delivery is fully configured |
+| `SEND_CONFIRMATION_EMAIL` | Optional | Registration flow | Optional post-registration notification |
+| `PASSWORD_CHANGED_EMAIL_CONFIRMATION` | Optional | Password security | Defaults to `True` |
 | `STRIPE_PUBLIC_KEY` | Optional but needed for payments | Stripe | |
 | `STRIPE_SECRET_KEY` | Optional but needed for payments | Stripe | |
 | `STRIPE_WEBHOOK_SECRET` | Optional but needed for Stripe webhook validation | Stripe | |
@@ -338,6 +345,11 @@ Use this for shared non-local behavior and CI-style checks.
 ### `config.settings.production`
 
 Use this for deployed environments.
+
+- secure cookies are configurable via env
+- CORS and CSRF trusted origins are derived from deployment config
+- reverse proxy aware security settings
+- HSTS only when secure cookies are enabled
 
 - `DEBUG=False`
 - strict `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS`
@@ -514,6 +526,53 @@ Check:
 - `DJANGO_SETTINGS_MODULE`
 
 Production settings explicitly require several of these values.
+
+### Django admin returns 403 CSRF verification failed
+
+This usually means the deployment mode and cookie security mode do not match.
+
+Check:
+
+- If you open admin with `http://<ip>:8000/admin/`, set `USE_SECURE_COOKIES=False`
+- If you are behind HTTPS, set `USE_SECURE_COOKIES=True`
+- If you are behind HTTPS and want forced redirects, set `SECURE_SSL_REDIRECT=True`
+- Add your public admin/app origins to `CSRF_TRUSTED_ORIGINS`
+- Make sure the reverse proxy sends `X-Forwarded-Proto: https`
+
+Example:
+
+```text
+ALLOWED_HOSTS=13.50.109.251,api.example.com
+CORS_ALLOWED_ORIGINS=https://app.example.com,https://api.example.com
+CSRF_TRUSTED_ORIGINS=https://app.example.com,https://api.example.com
+USE_SECURE_COOKIES=True
+SECURE_SSL_REDIRECT=True
+```
+
+For temporary direct EC2/IP access without SSL:
+
+```text
+ALLOWED_HOSTS=13.50.109.251
+CORS_ALLOWED_ORIGINS=http://13.50.109.251:5173
+USE_SECURE_COOKIES=False
+SECURE_SSL_REDIRECT=False
+```
+
+### Registration succeeds but new users cannot log in
+
+Check:
+
+- If `SEND_ACTIVATION_EMAIL=True`, users stay inactive until email activation is completed
+- SMTP credentials must be valid if activation email is enabled
+- If you want frictionless signup, set `SEND_ACTIVATION_EMAIL=False`
+
+Example:
+
+```text
+SEND_ACTIVATION_EMAIL=False
+SEND_CONFIRMATION_EMAIL=False
+PASSWORD_CHANGED_EMAIL_CONFIRMATION=True
+```
 
 ### WebSockets connect but user is anonymous
 
