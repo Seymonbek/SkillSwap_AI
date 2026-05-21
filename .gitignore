@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+test_venv/
+
+# Environment files
+.env
+.env.*
+!.env.production.example
+
+# Django runtime artifacts
+db.sqlite3
+db.sqlite3-journal
+media/
+staticfiles/
+logs/
+
+# Tooling / IDE
+.idea/
+.vscode/
+.DS_Store
+

@@ -11,8 +11,8 @@ services:
       POSTGRES_PASSWORD: skillswap_pass
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    expose:
+      - "5432"
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U skillswap_user -d skillswap_db" ]
       interval: 5s
@@ -23,8 +23,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: always
-    ports:
-      - "6379:6379"
+    expose:
+      - "6379"
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
@@ -35,16 +35,14 @@ services:
   web:
     build: .
     restart: always
+    command: ["/bin/sh", "/app/scripts/start-web.sh"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
-      - .env
+      - .env.production
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.production
       - DB_HOST=db
-      - DB_NAME=skillswap_db
-      - DB_USER=skillswap_user
-      - DB_PASSWORD=skillswap_pass
       - REDIS_URL=redis://redis:6379/2
       - REDIS_CACHE_URL=redis://redis:6379/1
       - CELERY_BROKER_URL=redis://redis:6379/0
@@ -56,6 +54,11 @@ services:
         condition: service_healthy
     volumes:
       - media_files:/app/media
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/common/health/live/', timeout=5)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   # ===== CELERY WORKER (Asinxron vazifalar) =====
   celery_worker:
@@ -63,21 +66,16 @@ services:
     restart: always
     command: celery -A config worker -l info
     env_file:
-      - .env
+      - .env.production
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.production
       - DB_HOST=db
-      - DB_NAME=skillswap_db
-      - DB_USER=skillswap_user
-      - DB_PASSWORD=skillswap_pass
       - REDIS_URL=redis://redis:6379/2
       - REDIS_CACHE_URL=redis://redis:6379/1
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     depends_on:
-      db:
-        condition: service_healthy
-      redis:
+      web:
         condition: service_healthy
 
   # ===== CELERY BEAT (Jadvallashgan vazifalar) =====
@@ -86,21 +84,16 @@ services:
     restart: always
     command: celery -A config beat -l info
     env_file:
-      - .env
+      - .env.production
     environment:
       - DJANGO_SETTINGS_MODULE=config.settings.production
       - DB_HOST=db
-      - DB_NAME=skillswap_db
-      - DB_USER=skillswap_user
-      - DB_PASSWORD=skillswap_pass
       - REDIS_URL=redis://redis:6379/2
       - REDIS_CACHE_URL=redis://redis:6379/1
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
     depends_on:
-      db:
-        condition: service_healthy
-      redis:
+      web:
         condition: service_healthy
 
 volumes:

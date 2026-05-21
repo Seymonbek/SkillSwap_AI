@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field
 from .call_models import VideoCall
 from apps.users.serializers import PublicUserSerializer
 
@@ -29,6 +30,7 @@ class VideoCallSerializer(serializers.ModelSerializer):
             'callee_video_enabled', 'callee_audio_enabled',
         ]
 
+    @extend_schema_field(serializers.CharField())
     def get_participant_name(self, obj):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:
@@ -37,6 +39,7 @@ class VideoCallSerializer(serializers.ModelSerializer):
         other_user = obj.callee if obj.caller_id == request.user.id else obj.caller
         return other_user.get_full_name() or other_user.email
 
+    @extend_schema_field(serializers.IntegerField())
     def get_participant_id(self, obj):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:

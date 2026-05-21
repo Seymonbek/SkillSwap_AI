@@ -21,9 +21,22 @@ def env_list(name, default=''):
     return [item.strip() for item in raw.split(',') if item.strip()]
 
 
+def get_required_env(name):
+    value = os.environ.get(name, '').strip()
+    if not value:
+        raise ImproperlyConfigured(f'{name} must be configured in production.')
+    return value
+
+
+def ensure_strong_secret_key(value):
+    if len(value) < 50 or len(set(value)) < 10:
+        raise ImproperlyConfigured('SECRET_KEY must be long and random in production.')
+    return value
+
+
 # ===== XAVFSIZLIK =====
 DEBUG = False
-SECRET_KEY = os.environ['SECRET_KEY']  # Production da MAJBURIY
+SECRET_KEY = ensure_strong_secret_key(get_required_env('SECRET_KEY'))
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS')
 if not any(ALLOWED_HOSTS):
     raise ImproperlyConfigured('ALLOWED_HOSTS must be configured in production.')
@@ -32,17 +45,19 @@ if not any(ALLOWED_HOSTS):
 # Reverse proxy va SSL bo'lsa quyidagi env'lar orqali yoqiladi:
 # - USE_SECURE_COOKIES=True
 # - SECURE_SSL_REDIRECT=True
-# To'g'ridan-to'g'ri IP:8000 orqali vaqtincha admin ishlatishda secure cookie'lar
-# yoqilmagan bo'lishi kerak, aks holda brauzer CSRF cookie yubormaydi.
-USE_SECURE_COOKIES = env_bool('USE_SECURE_COOKIES', False)
-SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', False)
+# Productionda default xavfsiz holat HTTPS bo'lishi kerak.
+USE_SECURE_COOKIES = env_bool('USE_SECURE_COOKIES', True)
+SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', True)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 USE_X_FORWARDED_HOST = env_bool('USE_X_FORWARDED_HOST', True)
 SESSION_COOKIE_SECURE = USE_SECURE_COOKIES
 CSRF_COOKIE_SECURE = USE_SECURE_COOKIES
-SECURE_HSTS_SECONDS = 31536000 if USE_SECURE_COOKIES else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = USE_SECURE_COOKIES
-SECURE_HSTS_PRELOAD = USE_SECURE_COOKIES
+SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000')) if USE_SECURE_COOKIES else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', USE_SECURE_COOKIES)
+SECURE_HSTS_PRELOAD = env_bool('SECURE_HSTS_PRELOAD', USE_SECURE_COOKIES)
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = os.environ.get('SECURE_REFERRER_POLICY', 'strict-origin-when-cross-origin')
+X_FRAME_OPTIONS = os.environ.get('X_FRAME_OPTIONS', 'DENY')
 
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS')
 
@@ -106,6 +121,20 @@ else:
     STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
     MEDIA_URL = '/media/'
     MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+
+# ===== EMAIL =====
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', 587))
+EMAIL_USE_TLS = env_bool('EMAIL_USE_TLS', True)
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'SkillSwap AI <noreply@example.com>')
+
+# ===== REAL-TIME / VIDEO =====
+TURN_SERVER_URL = os.environ.get('TURN_SERVER_URL', '').strip() or None
+TURN_USERNAME = os.environ.get('TURN_USERNAME', '').strip() or None
+TURN_CREDENTIAL = os.environ.get('TURN_CREDENTIAL', '').strip() or None
 
 # ===== LOGGING =====
 LOGGING = {
